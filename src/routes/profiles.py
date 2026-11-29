@@ -1,6 +1,8 @@
+from io import BytesIO
 from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +20,13 @@ from storages import S3StorageInterface
 router = APIRouter()
 
 PRIVILEGED_GROUPS = {UserGroupEnum.ADMIN}
+IMAGE_EXTENSIONS = {"JPEG": "jpg", "PNG": "png"}
+
+
+def get_image_extension(image_bytes: bytes) -> str:
+    """Return the file extension that matches the real image format (validated in the schema)."""
+    with Image.open(BytesIO(image_bytes)) as image:
+        return IMAGE_EXTENSIONS.get(cast(str, image.format), "jpg")
 
 
 @router.post(
@@ -70,9 +79,9 @@ async def create_profile(
             detail="User already has a profile.",
         )
 
-    avatar_key = f"avatars/{user.id}_avatar.jpg"
+    avatar_bytes = await profile_data.avatar.read()
+    avatar_key = f"avatars/{user.id}_avatar.{get_image_extension(avatar_bytes)}"
     try:
-        avatar_bytes = await profile_data.avatar.read()
         await s3_client.upload_file(file_name=avatar_key, file_data=avatar_bytes)
     except BaseS3Error:
         raise HTTPException(
