@@ -71,7 +71,8 @@ async def register_user(
         background_tasks: BackgroundTasks,
         request: Request,
         db: AsyncSession = Depends(get_db),
-        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator)
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings)
 ) -> UserRegistrationResponseSchema:
     """
     Endpoint for user registration.
@@ -131,10 +132,15 @@ async def register_user(
             detail="An error occurred during user creation."
         ) from e
     else:
-        activation_link = request.url_for("activate_account").include_query_params(
-            email=new_user.email,
-            token=activation_token.token
+        activation_link = request.app.url_path_for("activate_account")
+        activation_link = (
+            activation_link.make_absolute_url(settings.BASE_APP_URL)
+            .include_query_params(
+                email=new_user.email,
+                token=activation_token.token
+            )
         )
+
         background_tasks.add_task(
             email_sender.send_activation_email,
             email=new_user.email,
@@ -180,7 +186,8 @@ async def activate_account(
         background_tasks: BackgroundTasks,
         request: Request,
         db: AsyncSession = Depends(get_db),
-        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator)
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings)
 ) -> MessageResponseSchema:
     """
     Endpoint to activate a user's account.
@@ -235,11 +242,11 @@ async def activate_account(
     await db.delete(token_record)
     await db.commit()
 
-    login_link = request.url_for("login_user")
+    login_link = request.app.url_path_for("login_user")
     background_tasks.add_task(
         email_sender.send_activation_complete_email,
         email=user.email,
-        login_link=login_link
+        login_link=login_link.make_absolute_url(settings.BASE_APP_URL)
     )
 
     return MessageResponseSchema(message="User account activated successfully.")
@@ -260,7 +267,8 @@ async def request_password_reset_token(
         background_tasks: BackgroundTasks,
         request: Request,
         db: AsyncSession = Depends(get_db),
-        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator)
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings)
 ) -> MessageResponseSchema:
     """
     Endpoint to request a password reset token.
@@ -290,10 +298,15 @@ async def request_password_reset_token(
     db.add(reset_token)
     await db.commit()
 
-    reset_link = request.url_for("reset_password").include_query_params(
-        token=reset_token.token,
-        email=user.email
+    reset_link = request.app.url_path_for("reset_password")
+    reset_link = (
+        reset_link.make_absolute_url(settings.BASE_APP_URL)
+        .include_query_params(
+            token=reset_token.token,
+            email=user.email
+        )
     )
+
     background_tasks.add_task(
         email_sender.send_password_reset_email,
         email=user.email,
@@ -353,7 +366,8 @@ async def reset_password(
         background_tasks: BackgroundTasks,
         request: Request,
         db: AsyncSession = Depends(get_db),
-        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator)
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings)
 ) -> MessageResponseSchema:
     """
     Endpoint for resetting a user's password.
@@ -416,11 +430,11 @@ async def reset_password(
             detail="An error occurred while resetting the password."
         )
 
-    login_link = request.url_for("login_user")
+    login_link = request.app.url_path_for("login_user")
     background_tasks.add_task(
         email_sender.send_password_reset_complete_email,
         email=user.email,
-        login_link=login_link
+        login_link=login_link.make_absolute_url(settings.BASE_APP_URL)
     )
 
     return MessageResponseSchema(message="Password reset successfully.")
