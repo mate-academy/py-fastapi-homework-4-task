@@ -72,9 +72,11 @@ async def create_user_profile(
     try:
         payload = jwt_manager.decode_access_token(token)
     except BaseSecurityError as exc:
-        detail = str(exc) or "Token has expired."
-        if "expired" not in detail.lower():
+        raw_message = str(exc)
+        if "expired" in raw_message.lower():
             detail = "Token has expired."
+        else:
+            detail = "Invalid token."
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=detail,

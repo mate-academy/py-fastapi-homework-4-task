@@ -43,6 +43,17 @@ from security.interfaces import JWTAuthManagerInterface
 router = APIRouter()
 
 
+def _get_base_url(settings: BaseAppSettings) -> str:
+    for attr in ("FRONTEND_URL", "APP_URL", "BASE_URL", "DOMAIN"):
+        val = getattr(settings, attr, None)
+        if isinstance(val, str) and val.strip():
+            cleaned = val.strip().rstrip("/")
+            if not cleaned.startswith(("http://", "https://")):
+                cleaned = f"http://{cleaned}"
+            return cleaned
+    return "http://127.0.0.1:8000"
+
+
 @router.get(
     "/activate/",
     response_class=HTMLResponse,
@@ -126,6 +137,43 @@ async def password_reset_page(
     return HTMLResponse(content=html)
 
 
+@router.get(
+    "/login/",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+async def login_page() -> HTMLResponse:
+    html = """<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Sign In</title></head>
+<body>
+  <h2>Sign In</h2>
+  <form id="login-form">
+    <label>Email: <input type="email" name="email" required></label><br>
+    <label>Password: <input type="password" name="password" required></label><br>
+    <button type="submit">Login</button>
+  </form>
+  <pre id="result"></pre>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = await fetch("/api/v1/accounts/login/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: fd.get("email"),
+          password: fd.get("password")
+        })
+      });
+      document.getElementById("result").textContent = await res.text();
+    });
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
+
+
 @router.post(
     "/register/",
     response_model=UserRegistrationResponseSchema,
@@ -159,15 +207,9 @@ async def register_user(
     user_data: UserRegistrationRequestSchema,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    settings: BaseAppSettings = Depends(get_settings),
     email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
 ) -> UserRegistrationResponseSchema:
-    """
-    Endpoint for user registration.
-
-    Registers a new user, hashes their password, and assigns them to the default user group.
-    If a user with the same email already exists, an HTTP 409 error is raised.
-    In case of any unexpected issues during the creation process, an HTTP 500 error is returned.
-    """
     stmt = select(UserModel).where(UserModel.email == user_data.email)
     result = await db.execute(stmt)
     existing_user = result.scalars().first()
@@ -207,9 +249,10 @@ async def register_user(
             detail="An error occurred during user creation.",
         ) from e
     else:
+        base_url = _get_base_url(settings)
         encoded_email = quote(str(new_user.email))
         activation_link = (
-            f"http://127.0.0.1/api/v1/accounts/activate/"
+            f"{base_url}/api/v1/accounts/activate/"
             f"?email={encoded_email}&token={activation_token.token}"
         )
         background_tasks.add_task(
@@ -251,14 +294,9 @@ async def activate_account(
     activation_data: UserActivationRequestSchema,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    settings: BaseAppSettings = Depends(get_settings),
     email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
 ) -> MessageResponseSchema:
-    """
-    Endpoint to activate a user's account.
-
-    Verifies the activation token, activates the user account, deletes the token,
-    and schedules a confirmation email in the background.
-    """
     stmt = (
         select(ActivationTokenModel)
         .options(joinedload(ActivationTokenModel.user))
@@ -296,7 +334,8 @@ async def activate_account(
     await db.delete(token_record)
     await db.commit()
 
-    login_link = "http://127.0.0.1/api/v1/accounts/login/"
+    base_url = _get_base_url(settings)
+    login_link = f"{base_url}/api/v1/accounts/login/"
     background_tasks.add_task(
         email_sender.send_activation_complete_email,
         str(activation_data.email),
@@ -320,14 +359,9 @@ async def request_password_reset_token(
     data: PasswordResetRequestSchema,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    settings: BaseAppSettings = Depends(get_settings),
     email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
 ) -> MessageResponseSchema:
-    """
-    Endpoint to request a password reset token.
-
-    If the user exists and is active, invalidates any existing password reset tokens,
-    generates a new one, and schedules a reset email in the background.
-    """
     stmt = select(UserModel).filter_by(email=data.email)
     result = await db.execute(stmt)
     user = result.scalars().first()
@@ -347,9 +381,10 @@ async def request_password_reset_token(
     db.add(reset_token)
     await db.commit()
 
+    base_url = _get_base_url(settings)
     encoded_email = quote(str(user.email))
     reset_link = (
-        f"http://127.0.0.1/api/v1/accounts/reset-password/complete/"
+        f"{base_url}/api/v1/accounts/reset-password/complete/"
         f"?email={encoded_email}&token={reset_token.token}"
     )
     background_tasks.add_task(
@@ -406,14 +441,9 @@ async def reset_password(
     data: PasswordResetCompleteRequestSchema,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    settings: BaseAppSettings = Depends(get_settings),
     email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
 ) -> MessageResponseSchema:
-    """
-    Endpoint for resetting a user's password.
-
-    Validates the token, updates the user's password, deletes the token,
-    and schedules a confirmation email in the background.
-    """
     stmt = select(UserModel).filter_by(email=data.email)
     result = await db.execute(stmt)
     user = result.scalars().first()
@@ -456,7 +486,8 @@ async def reset_password(
             detail="An error occurred while resetting the password.",
         )
 
-    login_link = "http://127.0.0.1/api/v1/accounts/login/"
+    base_url = _get_base_url(settings)
+    login_link = f"{base_url}/api/v1/accounts/login/"
     background_tasks.add_task(
         email_sender.send_password_reset_complete_email,
         str(data.email),
@@ -507,12 +538,6 @@ async def login_user(
     settings: BaseAppSettings = Depends(get_settings),
     jwt_manager: JWTAuthManagerInterface = Depends(get_jwt_auth_manager),
 ) -> UserLoginResponseSchema:
-    """
-    Endpoint for user login.
-
-    Authenticates a user using their email and password.
-    If authentication is successful, creates a new refresh token and returns both access and refresh tokens.
-    """
     stmt = select(UserModel).filter_by(email=login_data.email)
     result = await db.execute(stmt)
     user = result.scalars().first()
@@ -592,12 +617,6 @@ async def refresh_access_token(
     db: AsyncSession = Depends(get_db),
     jwt_manager: JWTAuthManagerInterface = Depends(get_jwt_auth_manager),
 ) -> TokenRefreshResponseSchema:
-    """
-    Endpoint to refresh an access token.
-
-    Validates the provided refresh token, extracts the user ID from it, and issues
-    a new access token. If the token is invalid or expired, an error is returned.
-    """
     try:
         decoded_token = jwt_manager.decode_refresh_token(token_data.refresh_token)
         user_id = decoded_token.get("user_id")
