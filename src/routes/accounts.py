@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
-from typing import cast
+from typing import Optional, cast
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,89 @@ from schemas import (
 from security.interfaces import JWTAuthManagerInterface
 
 router = APIRouter()
+
+
+@router.get(
+    "/activate/",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+async def activation_page(
+    email: Optional[str] = Query(default=None),
+    token: Optional[str] = Query(default=None),
+) -> HTMLResponse:
+    safe_email = (email or "").replace('"', "&quot;")
+    safe_token = (token or "").replace('"', "&quot;")
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Activate Account</title></head>
+<body>
+  <h2>Activate Account</h2>
+  <form id="activate-form">
+    <label>Email: <input type="email" name="email" value="{safe_email}" required></label><br>
+    <label>Token: <input type="text" name="token" value="{safe_token}" required></label><br>
+    <button type="submit">Activate</button>
+  </form>
+  <pre id="result"></pre>
+  <script>
+    document.getElementById("activate-form").addEventListener("submit", async (e) => {{
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = await fetch("/api/v1/accounts/activate/", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{ email: fd.get("email"), token: fd.get("token") }})
+      }});
+      document.getElementById("result").textContent = await res.text();
+    }});
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
+
+
+@router.get(
+    "/reset-password/complete/",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+async def password_reset_page(
+    email: Optional[str] = Query(default=None),
+    token: Optional[str] = Query(default=None),
+) -> HTMLResponse:
+    safe_email = (email or "").replace('"', "&quot;")
+    safe_token = (token or "").replace('"', "&quot;")
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Reset Password</title></head>
+<body>
+  <h2>Reset Password</h2>
+  <form id="reset-form">
+    <label>Email: <input type="email" name="email" value="{safe_email}" required></label><br>
+    <label>Token: <input type="text" name="token" value="{safe_token}" required></label><br>
+    <label>New Password: <input type="password" name="password" required></label><br>
+    <button type="submit">Reset Password</button>
+  </form>
+  <pre id="result"></pre>
+  <script>
+    document.getElementById("reset-form").addEventListener("submit", async (e) => {{
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = await fetch("/api/v1/accounts/reset-password/complete/", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{
+          email: fd.get("email"),
+          token: fd.get("token"),
+          password: fd.get("password")
+        }})
+      }});
+      document.getElementById("result").textContent = await res.text();
+    }});
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
 
 
 @router.post(
@@ -125,7 +209,7 @@ async def register_user(
     else:
         encoded_email = quote(str(new_user.email))
         activation_link = (
-            f"http://127.0.0.1/activate-account"
+            f"http://127.0.0.1/api/v1/accounts/activate/"
             f"?email={encoded_email}&token={activation_token.token}"
         )
         background_tasks.add_task(
@@ -212,7 +296,7 @@ async def activate_account(
     await db.delete(token_record)
     await db.commit()
 
-    login_link = "http://127.0.0.1/login/"
+    login_link = "http://127.0.0.1/api/v1/accounts/login/"
     background_tasks.add_task(
         email_sender.send_activation_complete_email,
         str(activation_data.email),
@@ -265,7 +349,7 @@ async def request_password_reset_token(
 
     encoded_email = quote(str(user.email))
     reset_link = (
-        f"http://127.0.0.1/reset-password"
+        f"http://127.0.0.1/api/v1/accounts/reset-password/complete/"
         f"?email={encoded_email}&token={reset_token.token}"
     )
     background_tasks.add_task(
@@ -372,7 +456,7 @@ async def reset_password(
             detail="An error occurred while resetting the password.",
         )
 
-    login_link = "http://127.0.0.1/login/"
+    login_link = "http://127.0.0.1/api/v1/accounts/login/"
     background_tasks.add_task(
         email_sender.send_password_reset_complete_email,
         str(data.email),

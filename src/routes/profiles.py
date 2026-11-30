@@ -87,6 +87,24 @@ async def create_user_profile(
             detail="Invalid token payload.",
         )
 
+    actor_stmt = (
+        select(UserModel)
+        .options(joinedload(UserModel.group))
+        .where(UserModel.id == int(token_user_id))
+    )
+    actor_user = (await db.execute(actor_stmt)).scalars().first()
+    if not actor_user or not actor_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or not active.",
+        )
+
+    if int(token_user_id) != user_id and not _has_elevated_permissions(actor_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have permission to edit this profile.",
+        )
+
     stmt = (
         select(UserModel)
         .options(joinedload(UserModel.group), joinedload(UserModel.profile))
@@ -99,24 +117,6 @@ async def create_user_profile(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or not active.",
         )
-
-    if int(token_user_id) != user_id:
-        actor_stmt = (
-            select(UserModel)
-            .options(joinedload(UserModel.group))
-            .where(UserModel.id == int(token_user_id))
-        )
-        actor_user = (await db.execute(actor_stmt)).scalars().first()
-        if not actor_user or not actor_user.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found or not active.",
-            )
-        if not _has_elevated_permissions(actor_user):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to edit this profile.",
-            )
 
     if target_user.profile is not None:
         raise HTTPException(
