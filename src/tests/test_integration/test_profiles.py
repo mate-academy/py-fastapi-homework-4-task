@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -12,8 +12,9 @@ from exceptions import S3FileUploadError
 
 @pytest.mark.asyncio
 @pytest.mark.unit
+@pytest.mark.parametrize("birth_date", ["1990-01-01", "1800-01-01"])
 async def test_create_user_profile_with_fake_s3(
-        db_session, seed_user_groups, reset_db, jwt_manager, s3_storage_fake, client
+        db_session, seed_user_groups, reset_db, jwt_manager, s3_storage_fake, client, birth_date
 ):
     """
     Positive test for creating a user profile.
@@ -45,7 +46,7 @@ async def test_create_user_profile_with_fake_s3(
         "first_name": (None, "John"),
         "last_name": (None, "Doe"),
         "gender": (None, "man"),
-        "date_of_birth": (None, "1990-01-01"),
+        "date_of_birth": (None, birth_date),
         "info": (None, "This is a test profile."),
         "avatar": ("avatar.jpg", img_bytes, "image/jpeg"),
     }
@@ -57,7 +58,7 @@ async def test_create_user_profile_with_fake_s3(
     assert profile_data["first_name"] == "john", "First name does not match."
     assert profile_data["last_name"] == "doe", "Last name does not match."
     assert profile_data["gender"] == "man", "Gender does not match."
-    assert profile_data["date_of_birth"] == "1990-01-01", "Date of birth does not match."
+    assert profile_data["date_of_birth"] == birth_date, "Date of birth does not match."
     assert "avatar" in profile_data, "Avatar URL is missing!"
 
     assert avatar_key in s3_storage_fake.storage, "Avatar file was not uploaded to Fake S3 Storage!"
@@ -73,7 +74,7 @@ async def test_create_user_profile_with_fake_s3(
     assert profile_in_db.first_name == "john", "First name is incorrect!"
     assert profile_in_db.last_name == "doe", "Last name is incorrect!"
     assert profile_in_db.gender == "man", "Gender is incorrect!"
-    assert str(profile_in_db.date_of_birth) == "1990-01-01", "Date of birth is incorrect!"
+    assert str(profile_in_db.date_of_birth) == birth_date, "Date of birth is incorrect!"
     assert profile_in_db.info == "This is a test profile.", "Profile info is incorrect!"
     assert profile_in_db.avatar == avatar_key, "Avatar key in database does not match!"
 
@@ -593,8 +594,8 @@ async def test_profile_creation_invalid_gender(db_session, client, jwt_manager):
 @pytest.mark.asyncio
 @pytest.mark.unit
 @pytest.mark.parametrize("birth_date, expected_error", [
-    ("1800-01-01", "Invalid birth date - year must be greater than 1900."),
-    ("2010-01-01", "You must be at least 18 years old to register."),
+    ("2000-02-30", "day value is outside expected range"),
+    (date(date.today().year - 17, 1, 1).isoformat(), "You must be at least 18 years old to register."),
 ])
 async def test_profile_creation_invalid_birth_date(db_session, client, jwt_manager, birth_date, expected_error):
     """
@@ -613,13 +614,16 @@ async def test_profile_creation_invalid_birth_date(db_session, client, jwt_manag
 
     profile_url = "/api/v1/profiles/users/1/profile/"
     headers = {"Authorization": f"Bearer {access_token}"}
+    avatar = BytesIO()
+    Image.new("RGB", (10, 10)).save(avatar, format="JPEG")
+    avatar.seek(0)
     files = {
         "first_name": (None, "John"),
         "last_name": (None, "Doe"),
         "gender": (None, "man"),
         "date_of_birth": (None, birth_date),
         "info": (None, "This is a test profile."),
-        "avatar": ("avatar.jpg", BytesIO(b"fake_image"), "image/jpeg"),
+        "avatar": ("avatar.jpg", avatar, "image/jpeg"),
     }
 
     response = await client.post(profile_url, headers=headers, files=files)

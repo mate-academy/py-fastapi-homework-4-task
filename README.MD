@@ -814,19 +814,20 @@ If you prefer running the application **without Docker**, follow these steps:
 The project includes **E2E tests** that validate the system using a **separate testing environment**. These tests run inside **dedicated containers** using `docker-compose-tests.yml`.
 
 ### **Steps to Run E2E Tests**
-1. **Start the test environment**:
+1. **Start MailHog and MinIO, then initialize the avatar bucket**:
    ```bash
-   docker-compose -f docker-compose-tests.yml up --build
+   docker compose -f docker-compose-tests.yml up -d --wait mailhog minio
+   docker compose -f docker-compose-tests.yml run --build --rm --no-deps minio_mc
    ```
 
-2. **Run E2E tests manually (inside a container)**:
+2. **Run the E2E tests in the test container**:
    ```bash
-   docker exec -it backend_theater_test pytest -m e2e --maxfail=5 --disable-warnings -v --tb=short
+   docker compose -f docker-compose-tests.yml run --build --rm --no-deps web
    ```
 
 3. **Stop the test environment**:
    ```bash
-   docker-compose -f docker-compose-tests.yml down -v
+   docker compose -f docker-compose-tests.yml down
    ```
 
 ---
@@ -847,7 +848,7 @@ pytest -m "unit or integration" --disable-warnings -v
 | **Run all services (Dockerized)** | `docker-compose up --build` |
 | **Run development server manually** | `poetry run uvicorn src.main:app --reload` |
 | **Apply database migrations** | `poetry run alembic upgrade head` |
-| **Run E2E tests** | `docker-compose -f docker-compose-tests.yml up --build` |
+| **Run E2E tests** | [Running End-to-End (E2E) Tests](#9-running-end-to-end-e2e-tests) |
 | **Run unit/integration tests** | `pytest -m "unit or integration" -v` |
 
 ---
@@ -1152,6 +1153,8 @@ To enhance the **user account management** functionality, you need to **integrat
 - **Background Tasks** (`BackgroundTasks`) should be used to send emails asynchronously without blocking the main request.
 
 #### **How to Use Background Tasks for Email Sending**
+- `PUBLIC_APP_URL` sets the base URL used in emails and defaults to `http://127.0.0.1:8000`.
+- To test an activation or password reset manually, copy the email and token from the link into the corresponding POST request in Swagger UI (`/docs`). For a password reset, supply the new password as well.
 - You need to generate a valid **URL** for the email action (e.g., login page, password reset confirmation).
 - Example of sending a password reset completion email:
   
@@ -1219,11 +1222,11 @@ The **profile schema** defines the structure of the user profile request and res
 ---
 
 ## **2. Profile Creation Endpoint (`routes/profiles.py`)**
-The `POST /users/{user_id}/profile/` endpoint is responsible for handling **user profile creation**.
+Send the profile fields and avatar as `multipart/form-data` to `POST /api/v1/profiles/users/{user_id}/profile/`.
 
 ### **Endpoint Details**
 - **HTTP Method**: `POST`
-- **Path**: `/users/{user_id}/profile/`
+- **Path**: `/api/v1/profiles/users/{user_id}/profile/`
 - **Response**: `ProfileResponseSchema`
 - **Authorization**: Requires a valid `Bearer` token in the `Authorization` header.
 
@@ -1371,12 +1374,7 @@ pytest src/tests/test_integration/
 This will execute **only the integration tests**, ensuring that your API logic functions correctly **without spinning up Docker containers**.
 
 #### **2️⃣ Running End-to-End (E2E) Tests**
-To run the full **E2E test suite**, you need to start the test environment using Docker:
-
-```bash
-docker-compose -f docker-compose-tests.yml up --build
-```
-This will spin up all necessary services (database, MinIO, MailHog, FastAPI instance) and execute the **end-to-end tests** inside the test container.
+Follow the [E2E test commands](#9-running-end-to-end-e2e-tests) to start MailHog and MinIO and run the suite in Docker.
 
 ### **Test Results**
 - The test logs will **highlight any failures** and discrepancies between your implementation and expected behavior.

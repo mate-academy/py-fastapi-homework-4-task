@@ -40,7 +40,7 @@ services:
       - theater_network_test
 
   minio:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:-ghcr.io/projekt-manager-org/minio@sha256:a1a8bd4ac40ad7881a245bab97323e18f971e4d4cba2c2007ec1bedd21cbaba2}
     container_name: minio-theater-test
     command: server --console-address ":9001" /data
     ports:
