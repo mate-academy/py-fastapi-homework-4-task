@@ -39,9 +39,6 @@ def validate_gender(gender: str) -> None:
 
 
 def validate_birth_date(birth_date: date) -> None:
-    if birth_date.year < 1900:
-        raise ValueError('Invalid birth date - year must be greater than 1900.')
-
     today = date.today()
     age = today.year - birth_date.year - ((today.month, today.day) < (birth_date.month, birth_date.day))
     if age < 18:
