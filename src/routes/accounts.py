@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import cast
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import delete, select
@@ -122,8 +123,10 @@ async def register_user(
             detail="An error occurred during user creation.",
         ) from e
     else:
+        encoded_email = quote(str(new_user.email))
         activation_link = (
-            f"http://127.0.0.1/accounts/activate/?token={activation_token.token}"
+            f"http://127.0.0.1/activate-account"
+            f"?email={encoded_email}&token={activation_token.token}"
         )
         background_tasks.add_task(
             email_sender.send_activation_email,
@@ -209,7 +212,7 @@ async def activate_account(
     await db.delete(token_record)
     await db.commit()
 
-    login_link = "http://127.0.0.1/accounts/login/"
+    login_link = "http://127.0.0.1/login/"
     background_tasks.add_task(
         email_sender.send_activation_complete_email,
         str(activation_data.email),
@@ -260,8 +263,10 @@ async def request_password_reset_token(
     db.add(reset_token)
     await db.commit()
 
+    encoded_email = quote(str(user.email))
     reset_link = (
-        f"http://127.0.0.1/accounts/reset-password/complete/?token={reset_token.token}"
+        f"http://127.0.0.1/reset-password"
+        f"?email={encoded_email}&token={reset_token.token}"
     )
     background_tasks.add_task(
         email_sender.send_password_reset_email,
@@ -367,7 +372,7 @@ async def reset_password(
             detail="An error occurred while resetting the password.",
         )
 
-    login_link = "http://127.0.0.1/accounts/login/"
+    login_link = "http://127.0.0.1/login/"
     background_tasks.add_task(
         email_sender.send_password_reset_complete_email,
         str(data.email),

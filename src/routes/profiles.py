@@ -1,4 +1,5 @@
 from datetime import date
+from io import BytesIO
 from typing import Optional, cast
 
 from fastapi import (
@@ -11,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +33,18 @@ def _has_elevated_permissions(user: UserModel) -> bool:
     if user.group is None:
         return False
     return user.group.name in (UserGroupEnum.ADMIN, UserGroupEnum.MODERATOR)
+
+
+def _detect_avatar_extension(avatar_bytes: bytes) -> str:
+    try:
+        with Image.open(BytesIO(avatar_bytes)) as img:
+            fmt = (img.format or "").upper()
+    except OSError:
+        fmt = ""
+
+    if fmt == "PNG":
+        return "png"
+    return "jpg"
 
 
 @router.post(
@@ -139,10 +153,12 @@ async def create_user_profile(
         ) from exc
 
     avatar_bytes = await validated_data.avatar.read()
-    file_name = f"avatars/{user_id}_avatar.jpg"
+    extension = _detect_avatar_extension(avatar_bytes)
+    file_name = f"avatars/{user_id}_avatar.{extension}"
 
     try:
         await s3_client.upload_file(file_name=file_name, file_data=avatar_bytes)
+        avatar_url = await s3_client.get_file_url(file_name=file_name)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -170,4 +186,6 @@ async def create_user_profile(
             detail="Failed to upload avatar. Please try again later.",
         ) from exc
 
-    return ProfileResponseSchema.model_validate(profile)
+    response_data = ProfileResponseSchema.model_validate(profile)
+    response_data.avatar = avatar_url
+    return response_data
