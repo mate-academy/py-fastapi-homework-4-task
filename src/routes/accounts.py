@@ -1,9 +1,8 @@
 from datetime import datetime, timezone
-from typing import Optional, cast
+from typing import cast
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,126 +51,6 @@ def _get_base_url(settings: BaseAppSettings) -> str:
                 cleaned = f"http://{cleaned}"
             return cleaned
     return "http://127.0.0.1:8000"
-
-
-@router.get(
-    "/activate/",
-    response_class=HTMLResponse,
-    include_in_schema=False,
-)
-async def activation_page(
-    email: Optional[str] = Query(default=None),
-    token: Optional[str] = Query(default=None),
-) -> HTMLResponse:
-    safe_email = (email or "").replace('"', "&quot;")
-    safe_token = (token or "").replace('"', "&quot;")
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8"><title>Activate Account</title></head>
-<body>
-  <h2>Activate Account</h2>
-  <form id="activate-form">
-    <label>Email: <input type="email" name="email" value="{safe_email}" required></label><br>
-    <label>Token: <input type="text" name="token" value="{safe_token}" required></label><br>
-    <button type="submit">Activate</button>
-  </form>
-  <pre id="result"></pre>
-  <script>
-    document.getElementById("activate-form").addEventListener("submit", async (e) => {{
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const res = await fetch("/api/v1/accounts/activate/", {{
-        method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ email: fd.get("email"), token: fd.get("token") }})
-      }});
-      document.getElementById("result").textContent = await res.text();
-    }});
-  </script>
-</body>
-</html>"""
-    return HTMLResponse(content=html)
-
-
-@router.get(
-    "/reset-password/complete/",
-    response_class=HTMLResponse,
-    include_in_schema=False,
-)
-async def password_reset_page(
-    email: Optional[str] = Query(default=None),
-    token: Optional[str] = Query(default=None),
-) -> HTMLResponse:
-    safe_email = (email or "").replace('"', "&quot;")
-    safe_token = (token or "").replace('"', "&quot;")
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8"><title>Reset Password</title></head>
-<body>
-  <h2>Reset Password</h2>
-  <form id="reset-form">
-    <label>Email: <input type="email" name="email" value="{safe_email}" required></label><br>
-    <label>Token: <input type="text" name="token" value="{safe_token}" required></label><br>
-    <label>New Password: <input type="password" name="password" required></label><br>
-    <button type="submit">Reset Password</button>
-  </form>
-  <pre id="result"></pre>
-  <script>
-    document.getElementById("reset-form").addEventListener("submit", async (e) => {{
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const res = await fetch("/api/v1/accounts/reset-password/complete/", {{
-        method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{
-          email: fd.get("email"),
-          token: fd.get("token"),
-          password: fd.get("password")
-        }})
-      }});
-      document.getElementById("result").textContent = await res.text();
-    }});
-  </script>
-</body>
-</html>"""
-    return HTMLResponse(content=html)
-
-
-@router.get(
-    "/login/",
-    response_class=HTMLResponse,
-    include_in_schema=False,
-)
-async def login_page() -> HTMLResponse:
-    html = """<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8"><title>Sign In</title></head>
-<body>
-  <h2>Sign In</h2>
-  <form id="login-form">
-    <label>Email: <input type="email" name="email" required></label><br>
-    <label>Password: <input type="password" name="password" required></label><br>
-    <button type="submit">Login</button>
-  </form>
-  <pre id="result"></pre>
-  <script>
-    document.getElementById("login-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const res = await fetch("/api/v1/accounts/login/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: fd.get("email"),
-          password: fd.get("password")
-        })
-      });
-      document.getElementById("result").textContent = await res.text();
-    });
-  </script>
-</body>
-</html>"""
-    return HTMLResponse(content=html)
 
 
 @router.post(

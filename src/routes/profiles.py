@@ -1,6 +1,6 @@
 from datetime import date
 from io import BytesIO
-from typing import Optional, cast
+from typing import cast
 
 from fastapi import (
     APIRouter,
@@ -8,11 +8,12 @@ from fastapi import (
     File,
     Form,
     HTTPException,
-    Request,
     UploadFile,
     status,
 )
+from fastapi.encoders import jsonable_encoder
 from PIL import Image
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,33 @@ def _detect_avatar_extension(avatar_bytes: bytes) -> str:
     return "jpg"
 
 
+def get_profile_form(
+    first_name: str = Form(...),
+    last_name: str = Form(...),
+    gender: str = Form(...),
+    date_of_birth: date = Form(...),
+    info: str = Form(...),
+    avatar: UploadFile = File(...),
+) -> ProfileCreateSchema:
+    try:
+        return ProfileCreateSchema(
+            first_name=first_name,
+            last_name=last_name,
+            gender=gender,
+            date_of_birth=date_of_birth,
+            info=info,
+            avatar=avatar,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=jsonable_encoder(
+                exc.errors(include_input=False),
+                custom_encoder={BaseException: str},
+            ),
+        ) from exc
+
+
 @router.post(
     "/{user_id}/profile/",
     response_model=ProfileResponseSchema,
@@ -56,19 +84,12 @@ def _detect_avatar_extension(avatar_bytes: bytes) -> str:
 )
 async def create_user_profile(
     user_id: int,
-    request: Request,
-    first_name: Optional[str] = Form(default=None),
-    last_name: Optional[str] = Form(default=None),
-    gender: Optional[str] = Form(default=None),
-    date_of_birth: Optional[date] = Form(default=None),
-    info: Optional[str] = Form(default=None),
-    avatar: Optional[UploadFile] = File(default=None),
+    profile_data: ProfileCreateSchema = Depends(get_profile_form),
+    token: str = Depends(get_token),
     db: AsyncSession = Depends(get_db),
     jwt_manager: JWTAuthManagerInterface = Depends(get_jwt_auth_manager),
     s3_client: S3StorageInterface = Depends(get_s3_storage_client),
 ) -> ProfileResponseSchema:
-    token = get_token(request)
-
     try:
         payload = jwt_manager.decode_access_token(token)
     except BaseSecurityError as exc:
@@ -126,35 +147,7 @@ async def create_user_profile(
             detail="User already has a profile.",
         )
 
-    if (
-        first_name is None
-        or last_name is None
-        or gender is None
-        or date_of_birth is None
-        or info is None
-        or avatar is None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Missing required profile fields.",
-        )
-
-    try:
-        validated_data = ProfileCreateSchema(
-            first_name=first_name,
-            last_name=last_name,
-            gender=gender,
-            date_of_birth=date_of_birth,
-            info=info,
-            avatar=avatar,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(exc),
-        ) from exc
-
-    avatar_bytes = await validated_data.avatar.read()
+    avatar_bytes = await profile_data.avatar.read()
     extension = _detect_avatar_extension(avatar_bytes)
     file_name = f"avatars/{user_id}_avatar.{extension}"
 
@@ -169,11 +162,11 @@ async def create_user_profile(
 
     profile = UserProfileModel(
         user_id=user_id,
-        first_name=validated_data.first_name,
-        last_name=validated_data.last_name,
-        gender=cast(UserProfileModel.gender.type.enum_class, validated_data.gender),
-        date_of_birth=validated_data.date_of_birth,
-        info=validated_data.info,
+        first_name=profile_data.first_name,
+        last_name=profile_data.last_name,
+        gender=cast(UserProfileModel.gender.type.enum_class, profile_data.gender),
+        date_of_birth=profile_data.date_of_birth,
+        info=profile_data.info,
         avatar=file_name,
     )
 
