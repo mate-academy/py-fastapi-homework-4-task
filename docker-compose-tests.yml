@@ -5,7 +5,7 @@ services:
       dockerfile: ./docker/tests/Dockerfile
     container_name: backend_theater_test
     command: [ "pytest", "-c", "/usr/src/config/pytest.ini",
-               "-m", "e2e", "--maxfail=5", "--disable-warnings", "-v", "--tb=short"]
+               "-m", "e2e", "--maxfail=5", "--disable-warnings", "-v", "--tb=short" ]
     environment:
       - PYTHONPATH=/usr/src/fastapi
       - ENVIRONMENT=testing
@@ -40,8 +40,9 @@ services:
       - theater_network_test
 
   minio:
-    image: minio/minio:latest
+    image: bitnamilegacy/minio:latest
     container_name: minio-theater-test
+    user: root
     command: server --console-address ":9001" /data
     ports:
       - "9000:9000"
