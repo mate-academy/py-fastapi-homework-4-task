@@ -1,4 +1,6 @@
-from fastapi import Request, HTTPException, status
+from typing import Annotated
+
+from fastapi import Request, HTTPException, status, Depends
 
 
 def get_token(request: Request) -> str:
@@ -14,7 +16,7 @@ def get_token(request: Request) -> str:
     if not authorization:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authorization header is missing"
+            detail="Authorization header is missing",
         )
 
     scheme, _, token = authorization.partition(" ")
@@ -22,7 +24,10 @@ def get_token(request: Request) -> str:
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Authorization header format. Expected 'Bearer <token>'"
+            detail="Invalid Authorization header format. Expected 'Bearer <token>'",
         )
 
     return token
+
+
+TokenDep = Annotated[str, Depends(get_token)]
