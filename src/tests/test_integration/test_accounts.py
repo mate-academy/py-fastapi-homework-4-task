@@ -5,6 +5,9 @@ import pytest
 from sqlalchemy import select, delete, func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload
+from urllib.parse import parse_qs, urlparse
+
+from routes.accounts import _build_account_action_link
 
 from database import (
     UserModel,
@@ -14,6 +17,83 @@ from database import (
     UserGroupEnum,
     RefreshTokenModel
 )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/accounts/activate/",
+        "/api/v1/accounts/reset-password/complete/",
+    ],
+)
+def test_account_action_link_encodes_plus_in_email(path):
+    email = "test+user@example.com"
+    token = "secure-token"
+
+    link = _build_account_action_link(path, email, token)
+    query = parse_qs(urlparse(link).query)
+
+    assert "%2B" in link
+    assert query["email"] == [email]
+    assert query["token"] == [token]
+
+
+def test_account_action_link_uses_configured_api_address():
+    link = _build_account_action_link(
+        "/api/v1/accounts/activate/",
+        "test@example.com",
+        "secure-token",
+        api_host="api.example.com",
+        api_port=8080,
+    )
+
+    assert link.startswith("http://api.example.com:8080/api/v1/accounts/activate/")
+
+
+@pytest.mark.asyncio
+async def test_reset_password_page_collects_password(client):
+    response = await client.get(
+        "/api/v1/accounts/reset-password/complete/",
+        params={"email": "test+user@example.com", "token": "secure-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'id="password"' in response.text
+    assert 'id="email"' in response.text
+    assert 'id="token"' in response.text
+    assert "/api/v1/accounts/reset-password/complete/" in response.text
+    assert "email: document.getElementById(\"email\").value" in response.text
+    assert "token: document.getElementById(\"token\").value" in response.text
+    assert "password: document.getElementById(\"password\").value" in response.text
+
+
+@pytest.mark.asyncio
+async def test_activation_email_link_can_be_opened_with_get(
+        client, db_session, seed_user_groups
+):
+    email = "test+user@example.com"
+    registration = await client.post(
+        "/api/v1/accounts/register/",
+        json={"email": email, "password": "StrongPassword123!"},
+    )
+    assert registration.status_code == 201
+
+    result = await db_session.execute(
+        select(ActivationTokenModel)
+        .join(UserModel)
+        .where(UserModel.email == email)
+    )
+    activation_token = result.scalars().first()
+    assert activation_token is not None
+
+    response = await client.get(
+        "/api/v1/accounts/activate/",
+        params={"email": email, "token": activation_token.token},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "User account activated successfully."
 
 
 @pytest.mark.asyncio

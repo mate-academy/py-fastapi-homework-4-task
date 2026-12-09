@@ -1,7 +1,10 @@
 from datetime import datetime, timezone
+from html import escape
 from typing import cast
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, status, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from sqlalchemy import select, delete
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +39,21 @@ from security.interfaces import JWTAuthManagerInterface
 router = APIRouter()
 
 
+def _build_account_action_link(
+        path: str,
+        email: str,
+        token: str,
+        api_host: str = "127.0.0.1",
+        api_port: int = 8000,
+) -> str:
+    query = urlencode({"email": email, "token": token})
+    return f"http://{api_host}:{api_port}{path}?{query}"
+
+
+def _build_login_link(api_host: str = "127.0.0.1", api_port: int = 8000) -> str:
+    return f"http://{api_host}:{api_port}/api/v1/accounts/login/"
+
+
 @router.post(
     "/register/",
     response_model=UserRegistrationResponseSchema,
@@ -67,7 +85,10 @@ router = APIRouter()
 )
 async def register_user(
         user_data: UserRegistrationRequestSchema,
+        background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> UserRegistrationResponseSchema:
     """
     Endpoint for user registration.
@@ -127,6 +148,18 @@ async def register_user(
             detail="An error occurred during user creation."
         ) from e
     else:
+        activation_link = _build_account_action_link(
+            "/api/v1/accounts/activate/",
+            str(new_user.email),
+            activation_token.token,
+            settings.API_HOST,
+            settings.API_PORT,
+        )
+        background_tasks.add_task(
+            email_sender.send_activation_email,
+            str(new_user.email),
+            activation_link,
+        )
         return UserRegistrationResponseSchema.model_validate(new_user)
 
 
@@ -163,7 +196,10 @@ async def register_user(
 )
 async def activate_account(
         activation_data: UserActivationRequestSchema,
+        background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     """
     Endpoint to activate a user's account.
@@ -218,7 +254,35 @@ async def activate_account(
     await db.delete(token_record)
     await db.commit()
 
+    background_tasks.add_task(
+        email_sender.send_activation_complete_email,
+        str(activation_data.email),
+        _build_login_link(settings.API_HOST, settings.API_PORT),
+    )
     return MessageResponseSchema(message="User account activated successfully.")
+
+
+@router.get(
+    "/activate/",
+    response_model=MessageResponseSchema,
+    summary="Activate User Account from Email Link",
+)
+async def activate_account_from_email(
+        background_tasks: BackgroundTasks,
+        email: str = Query(...),
+        token: str = Query(...),
+        db: AsyncSession = Depends(get_db),
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
+) -> MessageResponseSchema:
+    activation_data = UserActivationRequestSchema(email=email, token=token)
+    return await activate_account(
+        activation_data=activation_data,
+        background_tasks=background_tasks,
+        db=db,
+        email_sender=email_sender,
+        settings=settings,
+    )
 
 
 @router.post(
@@ -233,7 +297,10 @@ async def activate_account(
 )
 async def request_password_reset_token(
         data: PasswordResetRequestSchema,
+        background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     """
     Endpoint to request a password reset token.
@@ -263,9 +330,73 @@ async def request_password_reset_token(
     db.add(reset_token)
     await db.commit()
 
+    reset_link = _build_account_action_link(
+        "/api/v1/accounts/reset-password/complete/",
+        str(data.email),
+        reset_token.token,
+        settings.API_HOST,
+        settings.API_PORT,
+    )
+    background_tasks.add_task(
+        email_sender.send_password_reset_email,
+        str(data.email),
+        reset_link,
+    )
+
     return MessageResponseSchema(
         message="If you are registered, you will receive an email with instructions."
     )
+
+
+@router.get(
+    "/reset-password/complete/",
+    response_class=HTMLResponse,
+    summary="Reset Password Page",
+)
+async def reset_password_page(
+        email: str = Query(...),
+        token: str = Query(...),
+) -> HTMLResponse:
+    safe_email = escape(email, quote=True)
+    safe_token = escape(token, quote=True)
+    html = f"""
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reset Password</title>
+</head>
+<body>
+  <h1>Reset Password</h1>
+  <form id="reset-form">
+    <input id="email" type="hidden" value="{safe_email}">
+    <input id="token" type="hidden" value="{safe_token}">
+    <label for="password">New password</label>
+    <input id="password" name="password" type="password" required>
+    <button type="submit">Reset password</button>
+  </form>
+  <p id="message"></p>
+  <script>
+    document.getElementById("reset-form").addEventListener("submit", async (event) => {{
+      event.preventDefault();
+      const response = await fetch("/api/v1/accounts/reset-password/complete/", {{
+        method: "POST",
+        headers: {{"Content-Type": "application/json"}},
+        body: JSON.stringify({{
+          email: document.getElementById("email").value,
+          token: document.getElementById("token").value,
+          password: document.getElementById("password").value
+        }})
+      }});
+      const data = await response.json();
+      document.getElementById("message").textContent =
+        response.ok ? data.message : (data.detail || "Unable to reset password.");
+    }});
+  </script>
+</body>
+</html>
+"""
+    return HTMLResponse(content=html)
 
 
 @router.post(
@@ -313,7 +444,10 @@ async def request_password_reset_token(
 )
 async def reset_password(
         data: PasswordResetCompleteRequestSchema,
+        background_tasks: BackgroundTasks,
         db: AsyncSession = Depends(get_db),
+        email_sender: EmailSenderInterface = Depends(get_accounts_email_notificator),
+        settings: BaseAppSettings = Depends(get_settings),
 ) -> MessageResponseSchema:
     """
     Endpoint for resetting a user's password.
@@ -376,7 +510,57 @@ async def reset_password(
             detail="An error occurred while resetting the password."
         )
 
+    background_tasks.add_task(
+        email_sender.send_password_reset_complete_email,
+        str(data.email),
+        _build_login_link(settings.API_HOST, settings.API_PORT),
+    )
     return MessageResponseSchema(message="Password reset successfully.")
+
+
+@router.get(
+    "/login/",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+async def login_page() -> HTMLResponse:
+    html = """
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Login</title>
+</head>
+<body>
+  <h1>Login</h1>
+  <form id="login-form">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required>
+    <button type="submit">Login</button>
+  </form>
+  <p id="message"></p>
+  <script>
+    document.getElementById("login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const response = await fetch("/api/v1/accounts/login/", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          email: document.getElementById("email").value,
+          password: document.getElementById("password").value
+        })
+      });
+      const data = await response.json();
+      document.getElementById("message").textContent =
+        response.ok ? "Login successful." : (data.detail || "Unable to login.");
+    });
+  </script>
+</body>
+</html>
+"""
+    return HTMLResponse(content=html)
 
 
 @router.post(
