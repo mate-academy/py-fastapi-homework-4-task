@@ -508,7 +508,7 @@ The project is configured with multiple services in both `docker-compose.yml` an
 ## **Primary Services (docker-compose.yml)**
 
 ### **1. Database Service (`db`)**
-- **Image**: `postgres:latest`
+- **Image**: `postgres:17`
 - **Purpose**: Acts as the primary PostgreSQL database for the application.
 - **Configuration**:
   - Loads an initial schema from `init.sql`.
