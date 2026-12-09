@@ -566,7 +566,7 @@ The project is configured with multiple services in both `docker-compose.yml` an
 ---
 
 ### **6. MinIO Object Storage (`minio`)**
-- **Image**: `minio/minio:latest`
+- **Image**: `bitnamilegacy/minio:2025.7.23`
 - **Purpose**: Provides an **S3-compatible storage** for managing file uploads.
 - **Configuration**:
   - Runs the MinIO server with **console access on port 9001**.
@@ -614,7 +614,7 @@ To support **end-to-end (E2E) testing**, the project includes a **separate testi
 ---
 
 ### **3. Test MinIO Storage (`minio`)**
-- **Image**: `minio/minio:latest`
+- **Image**: `bitnamilegacy/minio:2025.7.23`
 - **Purpose**: Provides **S3-compatible storage** for E2E tests.
 - **Configuration**:
   - Uses **`minio-theater-test`** as the test container name.

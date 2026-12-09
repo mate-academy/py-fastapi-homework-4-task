@@ -52,7 +52,8 @@ services:
       - theater_network
 
   minio:
-    image: minio/minio:latest
+    image: bitnamilegacy/minio:2025.7.23
+    user: root
     container_name: minio-theater
     command: server --console-address ":9001" /data
     ports:
