@@ -23,8 +23,8 @@ services:
     depends_on:
       mailhog:
         condition: service_started
-      minio:
-        condition: service_healthy
+      minio_mc:
+        condition: service_completed_successfully
     volumes:
       - ./src:/usr/src/fastapi
     networks:
@@ -40,7 +40,7 @@ services:
       - theater_network_test
 
   minio:
-    image: minio/minio:latest
+    image: dappros/minio:RELEASE.2025-09-07T16-13-09Z@sha256:624bad2fe79a8613aa3c5c9b765ebcab365080b8445cf1b05c357cc7753725f0
     container_name: minio-theater-test
     command: server --console-address ":9001" /data
     ports:
