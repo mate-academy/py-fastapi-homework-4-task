@@ -4,8 +4,18 @@ services:
       context: .
       dockerfile: ./docker/tests/Dockerfile
     container_name: backend_theater_test
-    command: [ "pytest", "-c", "/usr/src/config/pytest.ini",
-               "-m", "e2e", "--maxfail=5", "--disable-warnings", "-v", "--tb=short"]
+    command:
+      [
+        "pytest",
+        "-c",
+        "/usr/src/config/pytest.ini",
+        "-m",
+        "e2e",
+        "--maxfail=5",
+        "--disable-warnings",
+        "-v",
+        "--tb=short"
+      ]
     environment:
       - PYTHONPATH=/usr/src/fastapi
       - ENVIRONMENT=testing
@@ -15,6 +25,11 @@ services:
       - EMAIL_HOST_PASSWORD=test_password
       - EMAIL_USE_TLS=False
       - MAILHOG_API_PORT=8025
+      - S3_STORAGE_HOST=minio-theater-test
+      - S3_STORAGE_PORT=9000
+      - S3_STORAGE_ACCESS_KEY=minioadmin
+      - S3_STORAGE_SECRET_KEY=some_password
+      - S3_BUCKET_NAME=theater-storage
       - MINIO_ROOT_USER=minioadmin
       - MINIO_ROOT_PASSWORD=some_password
       - MINIO_HOST=minio-theater-test
@@ -25,6 +40,8 @@ services:
         condition: service_started
       minio:
         condition: service_healthy
+      minio_mc:
+        condition: service_completed_successfully
     volumes:
       - ./src:/usr/src/fastapi
     networks:
@@ -40,9 +57,9 @@ services:
       - theater_network_test
 
   minio:
-    image: minio/minio:latest
+    image: chainguard/minio:latest
     container_name: minio-theater-test
-    command: server --console-address ":9001" /data
+    command: ["server", "/data", "--console-address", ":9001"]
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -55,10 +72,11 @@ services:
     volumes:
       - minio_data_test:/data
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
-      interval: 10s
+      test: ["CMD-SHELL", "mc ready local >/dev/null 2>&1 || minio ready local >/dev/null 2>&1 || exit 1"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      start_period: 10s
+      retries: 10
     networks:
       - theater_network_test
 
@@ -67,7 +85,7 @@ services:
       context: .
       dockerfile: docker/minio_mc/Dockerfile
     container_name: minio_mc_theater_test
-    command: [ "/bin/sh", "-c", "/commands/setup_minio.sh" ]
+    command: ["/bin/sh", "-c", "/commands/setup_minio.sh"]
     depends_on:
       minio:
         condition: service_healthy

@@ -1,14 +1,22 @@
+import os
+import socket
+
+import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config import get_settings, get_accounts_email_notificator, get_s3_storage_client
+from config import (
+    get_accounts_email_notificator,
+    get_s3_storage_client,
+    get_settings,
+)
 from database import (
-    reset_database,
-    get_db_contextmanager,
     UserGroupEnum,
-    UserGroupModel
+    UserGroupModel,
+    get_db_contextmanager,
+    reset_database,
 )
 from database.populate import CSVDatabaseSeeder
 from main import app
@@ -17,6 +25,14 @@ from security.token_manager import JWTAuthManager
 from storages import S3StorageClient
 from tests.doubles.fakes.storage import FakeS3Storage
 from tests.doubles.stubs.emails import StubEmailSender
+
+
+def _is_port_open(host: str, port: int, timeout: float = 0.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def pytest_configure(config):
@@ -29,6 +45,27 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "unit: Unit tests"
     )
+
+
+def pytest_collection_modifyitems(config, items):
+    email_host = os.getenv("EMAIL_HOST", "localhost")
+    email_port = int(os.getenv("EMAIL_PORT", "1025"))
+    s3_host = os.getenv("S3_STORAGE_HOST", "localhost")
+    s3_port = int(os.getenv("S3_STORAGE_PORT", "9000"))
+
+    services_ready = _is_port_open(email_host, email_port) and _is_port_open(
+        s3_host, s3_port
+    )
+    if not services_ready:
+        skip_marker = pytest.mark.skip(
+            reason=(
+                "E2E services (MailHog/MinIO) are not running; "
+                "start docker-compose-tests.yml to run E2E tests"
+            )
+        )
+        for item in items:
+            if "e2e" in item.keywords:
+                item.add_marker(skip_marker)
 
 
 @pytest_asyncio.fixture(scope="function", autouse=True)
