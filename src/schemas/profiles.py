@@ -1,7 +1,7 @@
 from datetime import date
 
 from fastapi import UploadFile, Form, File, HTTPException
-from pydantic import BaseModel, field_validator, HttpUrl, ValidationError
+from pydantic import AnyUrl, BaseModel, field_validator, ValidationError
 
 from validation import (
     validate_name,
@@ -89,6 +89,6 @@ class ProfileResponseSchema(BaseModel):
     gender: str
     date_of_birth: date
     info: str
-    avatar: HttpUrl
+    avatar: AnyUrl
 
     model_config = {"from_attributes": True}

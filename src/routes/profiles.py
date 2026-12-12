@@ -41,7 +41,13 @@ async def create_profile(
     result = await db.execute(stmt)
     requester = result.scalars().first()
 
-    if requester is not None and requester.id != user_id and requester.group.name != UserGroupEnum.ADMIN:
+    if not requester:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or not active."
+        )
+
+    if requester.id != user_id and requester.group.name != UserGroupEnum.ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You don't have permission to edit this profile."

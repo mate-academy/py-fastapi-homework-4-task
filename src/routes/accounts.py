@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from typing import cast
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, status, HTTPException
 from sqlalchemy import select, delete
@@ -125,8 +126,8 @@ async def register_user(
         await db.flush()
 
         activation_link = (
-            f"{FRONTEND_URL}/accounts/activate/"
-            f"?email={new_user.email}&token={activation_token.token}"
+            f"{FRONTEND_URL}/accounts/activate/?"
+            + urlencode({"email": new_user.email, "token": activation_token.token})
         )
 
         await db.commit()
@@ -290,8 +291,8 @@ async def request_password_reset_token(
     await db.flush()
 
     reset_link = (
-        f"{FRONTEND_URL}/accounts/password-reset-complete/"
-        f"?email={data.email}&token={reset_token.token}"
+        f"{FRONTEND_URL}/accounts/password-reset-complete/?"
+        + urlencode({"email": data.email, "token": reset_token.token})
     )
 
     await db.commit()
