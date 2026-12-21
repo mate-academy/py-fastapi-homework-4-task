@@ -85,6 +85,7 @@ Welcome to the **Movie Theater API** project! This educational assignment is des
         - [1️⃣ Running Unit and Integration Tests (Without Docker)](#1-running-unit-and-integration-tests-without-docker)
         - [2️⃣ Running End-to-End (E2E) Tests](#2-running-end-to-end-e2e-tests)
       - [Test Results](#test-results)
+  - [Учебный разбор решения](#учебный-разбор-решения)
 
 
 ## Features
@@ -1383,4 +1384,3 @@ This will spin up all necessary services (database, MinIO, MailHog, FastAPI inst
 - Use the error messages from the test output to **fix issues and adjust your code accordingly**.
 
 By following these steps, you can ensure your implementation is correct and fully aligned with the **Movie Theater API** project requirements.
-
