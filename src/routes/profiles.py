@@ -7,7 +7,8 @@ from sqlalchemy.orm import selectinload
 from database import (
     get_db,
     UserModel,
-    UserProfileModel
+    UserProfileModel,
+    UserGroupEnum
 )
 from security.interfaces import JWTAuthManagerInterface
 from storages.interfaces import S3StorageInterface
@@ -35,7 +36,6 @@ async def create_user_profile(
     jwt_manager.verify_access_token_or_raise(token)
     result = await db.execute(
         select(UserModel)
-        .options(selectinload(UserModel.group))
         .where(UserModel.id == user_id)
     )
     existing_user = result.scalar_one_or_none()
@@ -45,8 +45,14 @@ async def create_user_profile(
 
     payload = jwt_manager.decode_access_token(token)
     current_user_id = payload["user_id"]
+    result = await db.execute(
+        select(UserModel)
+        .options(selectinload(UserModel.group))
+        .where(UserModel.id == current_user_id)
+    )
+    current_user = result.scalar_one_or_none()
 
-    if current_user_id != user_id and existing_user.group != "admin":
+    if current_user_id != user_id and current_user.group.name != UserGroupEnum.ADMIN:
         raise HTTPException(status_code=403, detail="You don't have permission to edit this profile.")
 
     result = await db.execute(
