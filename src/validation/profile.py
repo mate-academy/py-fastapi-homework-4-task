@@ -1,6 +1,7 @@
 import re
 from datetime import date
 from io import BytesIO
+from typing import Optional
 
 from fastapi import UploadFile
 from PIL import Image, UnidentifiedImageError
@@ -17,7 +18,10 @@ def validate_name(name: str) -> None:
         raise ValueError(f"{name} contains non-english letters")
 
 
-def validate_image(avatar: UploadFile) -> None:
+def validate_image(avatar: Optional[UploadFile]) -> None:
+    if avatar is None:
+        return
+
     contents = avatar.file.read()
     try:
         if not contents:

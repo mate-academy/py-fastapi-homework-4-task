@@ -20,8 +20,7 @@ from config.dependencies import (
     get_s3_storage_client,
 )
 from database import get_db
-from database.models.accounts import UserGroupEnum, UserModel
-from database.models.accounts import UserProfileModel
+from database.models.accounts import UserGroupEnum, UserModel, UserProfileModel
 from exceptions.storage import BaseS3Error
 from schemas.profiles import ProfileResponseSchema
 from security.interfaces import JWTAuthManagerInterface
@@ -81,7 +80,9 @@ async def create_profile(
         ) from exc
 
     current_user = await db.scalar(
-        select(UserModel).options(joinedload(UserModel.group)).where(UserModel.id == current_user_id)
+        select(UserModel)
+        .options(joinedload(UserModel.group))
+        .where(UserModel.id == current_user_id)
     )
     if not current_user or not current_user.is_active:
         raise HTTPException(
@@ -136,26 +137,23 @@ async def create_profile(
             detail=str(exc),
         ) from exc
 
-    cleaned_info = info.strip()
-    if not cleaned_info:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Info field cannot be empty or contain only spaces.",
-        )
+    # 6. Завантаження аватара в S3 / MinIO (якщо файл передано)
+    object_key: str | None = None
+    avatar_url: str | None = None
 
-    # 6. Завантаження аватара в S3 / MinIO
-    avatar_bytes = await avatar.read()
-    object_key = f"avatars/{target_user.id}_avatar.jpg"
+    if avatar is not None:
+        avatar_bytes = await avatar.read()
+        object_key = f"avatars/{target_user.id}_avatar.jpg"
 
-    try:
-        await s3_client.upload_file(object_key, avatar_bytes)
-        raw_url = s3_client.get_file_url(object_key)
-        avatar_url = await raw_url if hasattr(raw_url, "__await__") else raw_url
-    except BaseS3Error as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to upload avatar. Please try again later.",
-        ) from exc
+        try:
+            await s3_client.upload_file(object_key, avatar_bytes)
+            raw_url = s3_client.get_file_url(object_key)
+            avatar_url = await raw_url if hasattr(raw_url, "__await__") else raw_url
+        except BaseS3Error as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to upload avatar. Please try again later.",
+            ) from exc
 
     # 7. Збереження профілю
     profile = UserProfileModel(
