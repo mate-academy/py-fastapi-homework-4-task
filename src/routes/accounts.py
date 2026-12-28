@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 import logging
 from datetime import datetime, timezone
 from typing import cast
@@ -129,7 +130,7 @@ async def register_user(
     # Підстав реальний шлях фронтенду/API, якщо тести очікують конкретний формат посилання
     activation_link = _build_url(
         request,
-        f"/api/v1/accounts/activate/?email={new_user.email}&token={activation_token.token}",
+        f"/api/v1/accounts/activate/?{urlencode({'email': new_user.email, 'token': activation_token.token})}",
     )
     background_tasks.add_task(
         _send_email_safely,
@@ -249,7 +250,7 @@ async def request_password_reset_token(
 
     reset_link = _build_url(
         request,
-        f"/api/v1/accounts/reset-password/complete/?email={user.email}&token={reset_token.token}",
+        f"/api/v1/accounts/reset-password/complete/?{urlencode({'email': user.email, 'token': reset_token.token})}",
     )
     background_tasks.add_task(
         _send_email_safely,

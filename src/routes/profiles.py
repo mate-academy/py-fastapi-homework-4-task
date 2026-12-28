@@ -91,10 +91,10 @@ async def create_profile(
 
     # 2. Перевірка цільового користувача
     target_user = await db.scalar(select(UserModel).where(UserModel.id == user_id))
-    if not target_user:
+    if not target_user or not target_user.is_active:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found.",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or not active.",
         )
 
     # 3. Авторизація: власник акаунта або адміністратор

@@ -54,6 +54,10 @@ def validate_birth_date(birth_date: date) -> None:
     if birth_date.year < 1900:
         raise ValueError("Invalid birth date - year must be greater than 1900.")
 
-    age = (today - birth_date).days // 365
-    if age < 18:
+    try:
+        eighteenth_birthday = birth_date.replace(year=birth_date.year + 18)
+    except ValueError:
+        eighteenth_birthday = birth_date.replace(year=birth_date.year + 18, day=28)
+
+    if today < eighteenth_birthday:
         raise ValueError("You must be at least 18 years old to register.")
