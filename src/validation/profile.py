@@ -12,7 +12,9 @@ ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG"}
 MAX_IMAGE_SIZE_BYTES = 1 * 1024 * 1024
 
 
-def validate_name(name: str) -> None:
+def validate_name(name: Optional[str]) -> None:
+    if name is None:
+        raise ValueError("Name is required")
     cleaned = name.strip()
     if not cleaned or re.fullmatch(r"[A-Za-z]+", cleaned) is None:
         raise ValueError(f"{name} contains non-english letters")
@@ -45,13 +47,16 @@ def validate_image(avatar: Optional[UploadFile]) -> None:
         avatar.file.seek(0)
 
 
-def validate_gender(gender: str) -> None:
+def validate_gender(gender: Optional[str]) -> None:
     allowed_values = [item.value for item in GenderEnum]
     if gender not in allowed_values:
         raise ValueError(f"Gender must be one of: {', '.join(allowed_values)}")
 
 
-def validate_birth_date(birth_date: date) -> None:
+def validate_birth_date(birth_date: Optional[date]) -> None:
+    if birth_date is None:
+        raise ValueError("Birth date is required")
+
     today = date.today()
     if birth_date > today:
         raise ValueError("Invalid birth date - date cannot be in the future.")

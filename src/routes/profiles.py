@@ -68,7 +68,6 @@ async def create_profile(
     jwt_manager: JWTAuthManagerInterface = Depends(get_jwt_auth_manager),
     s3_client: S3StorageInterface = Depends(get_s3_storage_client),
 ) -> ProfileResponseSchema:
-    # 1. Перевірка токена та поточного користувача
     token = _extract_bearer_token(authorization)
     try:
         payload = jwt_manager.decode_access_token(token)
@@ -90,7 +89,6 @@ async def create_profile(
             detail="User not found or not active.",
         )
 
-    # 2. Перевірка цільового користувача
     target_user = await db.scalar(select(UserModel).where(UserModel.id == user_id))
     if not target_user or not target_user.is_active:
         raise HTTPException(
@@ -98,7 +96,6 @@ async def create_profile(
             detail="User not found or not active.",
         )
 
-    # 3. Авторизація: власник акаунта або адміністратор
     group_name = getattr(getattr(current_user, "group", None), "name", None)
     is_admin = group_name == UserGroupEnum.ADMIN
     if current_user.id != target_user.id and not is_admin:
@@ -107,7 +104,6 @@ async def create_profile(
             detail="You don't have permission to edit this profile.",
         )
 
-    # 4. Перевірка на наявність існуючого профілю
     existing_profile = await db.scalar(
         select(UserProfileModel).where(UserProfileModel.user_id == target_user.id)
     )
@@ -117,7 +113,6 @@ async def create_profile(
             detail="User already has a profile.",
         )
 
-    # 5. Валідація полів та аватара
     cleaned_info = info.strip() if info is not None else ""
     if not cleaned_info:
         raise HTTPException(
@@ -137,7 +132,6 @@ async def create_profile(
             detail=str(exc),
         ) from exc
 
-    # 6. Завантаження аватара в S3 / MinIO (якщо файл передано)
     object_key: str | None = None
     avatar_url: str | None = None
 
@@ -155,12 +149,15 @@ async def create_profile(
                 detail="Failed to upload avatar. Please try again later.",
             ) from exc
 
-    # 7. Збереження профілю
+    first_name_value = (first_name or "").strip().lower()
+    last_name_value = (last_name or "").strip().lower()
+    gender_value = (gender or "").strip().lower()
+
     profile = UserProfileModel(
         user_id=target_user.id,
-        first_name=first_name.strip().lower(),
-        last_name=last_name.strip().lower(),
-        gender=gender.strip().lower(),
+        first_name=first_name_value,
+        last_name=last_name_value,
+        gender=gender_value,
         date_of_birth=date_of_birth,
         info=cleaned_info,
         avatar=object_key,
