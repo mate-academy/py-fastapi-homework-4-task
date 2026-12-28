@@ -1,4 +1,7 @@
+from io import BytesIO
 from typing import Annotated
+
+from PIL import Image
 
 from fastapi import (
     APIRouter,
@@ -132,8 +135,10 @@ async def create_profile(
         )
         raise RequestValidationError(errors) from exc
 
-    file_name = f"avatars/{user_id}_avatar.jpg"
     file_data = await payload.avatar.read()
+    with Image.open(BytesIO(file_data)) as image:
+        extension = "png" if image.format == "PNG" else "jpg"
+    file_name = f"avatars/{user_id}_avatar.{extension}"
 
     try:
         await s3_client.upload_file(file_name, file_data)
