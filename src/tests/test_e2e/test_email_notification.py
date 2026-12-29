@@ -17,11 +17,7 @@ from database import (
 )
 
 
-def _extract_email_html(email: dict) -> str:
-    content = email.get("Content", {})
-    headers = {k.lower(): v for k, v in content.get("Headers", {}).items()}
-    body = content.get("Body", "")
-
+def _decode_part_body(body: str, headers: dict[str, list[str]]) -> str:
     transfer_encoding = (
         headers.get("content-transfer-encoding", [""])[0]
         .strip()
@@ -38,6 +34,39 @@ def _extract_email_html(email: dict) -> str:
         )
 
     return body
+
+
+def _find_html_in_mime(mime: dict) -> str | None:
+    headers = {
+        k.lower(): v for k, v in mime.get("Headers", {}).items()
+    }
+    content_type = headers.get("content-type", [""])[0].strip().lower()
+    body = mime.get("Body", "")
+
+    if "text/html" in content_type and body:
+        return _decode_part_body(body, headers)
+
+    for part in mime.get("Parts") or []:
+        if isinstance(part, dict):
+            found = _find_html_in_mime(part)
+            if found is not None:
+                return found
+
+    return None
+
+
+def _extract_email_html(email: dict) -> str:
+    content = email.get("Content", {})
+    headers = {k.lower(): v for k, v in content.get("Headers", {}).items()}
+
+    mime = email.get("MIME")
+    if isinstance(mime, dict):
+        html_from_mime = _find_html_in_mime(mime)
+        if html_from_mime is not None:
+            return html_from_mime
+
+    body = content.get("Body", "")
+    return _decode_part_body(body, headers)
 
 
 @pytest.mark.e2e
@@ -151,6 +180,7 @@ async def test_account_activation(e2e_client, settings, e2e_db_session):
     stmt_user = select(UserModel).where(UserModel.email == user_email)
     result_user = await e2e_db_session.execute(stmt_user)
     activated_user = result_user.scalars().first()
+    assert activated_user is not None, f"User {user_email} not found!"
     assert activated_user.is_active, f"User {user_email} is not active!"
 
     mailhog_url = (
@@ -335,6 +365,7 @@ async def test_reset_password(e2e_client, e2e_db_session, settings):
         f"Password reset token for email {user_email} was not found!"
     )
     reset_token = reset_token_record.token
+    reset_user_id = reset_token_record.user_id
 
     reset_url = "/api/v1/accounts/reset-password/complete/"
     response = await e2e_client.post(
@@ -357,7 +388,7 @@ async def test_reset_password(e2e_client, e2e_db_session, settings):
     e2e_db_session.expire_all()
 
     stmt_deleted = select(PasswordResetTokenModel).where(
-        PasswordResetTokenModel.user_id == reset_token_record.user_id
+        PasswordResetTokenModel.user_id == reset_user_id
     )
     deleted_result = await e2e_db_session.execute(stmt_deleted)
     deleted_token = deleted_result.scalars().first()

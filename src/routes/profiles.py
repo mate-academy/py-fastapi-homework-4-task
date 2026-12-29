@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import (
@@ -39,6 +40,12 @@ from validation import (
 
 router = APIRouter(tags=["profiles"])
 
+_CONTENT_TYPE_TO_EXT = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+}
+
 
 def _extract_bearer_token(authorization: str | None) -> str:
     if not authorization:
@@ -62,6 +69,20 @@ def _require_form_value(value: str | None, field_name: str) -> str:
             detail=f"{field_name} field is required.",
         )
     return value
+
+
+def _resolve_avatar_extension(avatar: UploadFile) -> str:
+    if avatar.content_type:
+        ext = _CONTENT_TYPE_TO_EXT.get(avatar.content_type.lower())
+        if ext:
+            return ext
+    if avatar.filename:
+        suffix = Path(avatar.filename).suffix.lower()
+        if suffix in {".jpg", ".jpeg"}:
+            return ".jpg"
+        if suffix == ".png":
+            return ".png"
+    return ".jpg"
 
 
 @router.post(
@@ -159,8 +180,10 @@ async def create_profile(
     avatar_url: str | None = None
 
     if avatar is not None:
+        avatar.file.seek(0)
         avatar_bytes = await avatar.read()
-        object_key = f"avatars/{target_user.id}_avatar.jpg"
+        extension = _resolve_avatar_extension(avatar)
+        object_key = f"avatars/{target_user.id}_avatar{extension}"
 
         try:
             await s3_client.upload_file(object_key, avatar_bytes)

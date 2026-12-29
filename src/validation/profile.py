@@ -1,7 +1,6 @@
-import re
 from datetime import date
 from io import BytesIO
-from typing import Optional
+import re
 
 from fastapi import UploadFile
 from PIL import Image, UnidentifiedImageError
@@ -12,7 +11,7 @@ ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG"}
 MAX_IMAGE_SIZE_BYTES = 1 * 1024 * 1024
 
 
-def validate_name(name: Optional[str]) -> None:
+def validate_name(name: str | None) -> None:
     if name is None:
         raise ValueError("Name is required")
     cleaned = name.strip()
@@ -20,9 +19,12 @@ def validate_name(name: Optional[str]) -> None:
         raise ValueError(f"{name} contains non-english letters")
 
 
-def validate_image(avatar: Optional[UploadFile]) -> None:
+def validate_image(avatar: UploadFile | None) -> None:
     if avatar is None:
         return
+
+    if avatar.size is not None and avatar.size > MAX_IMAGE_SIZE_BYTES:
+        raise ValueError("Image size exceeds 1 MB")
 
     contents = avatar.file.read()
     try:
@@ -41,32 +43,40 @@ def validate_image(avatar: Optional[UploadFile]) -> None:
         if image_format not in ALLOWED_IMAGE_FORMATS:
             allowed = ", ".join(sorted(ALLOWED_IMAGE_FORMATS))
             raise ValueError(
-                f"Unsupported image format: {image_format}. Use one of next: {allowed}"
+                f"Unsupported image format: {image_format}. "
+                f"Use one of next: {allowed}"
             )
     finally:
         avatar.file.seek(0)
 
 
-def validate_gender(gender: Optional[str]) -> None:
-    allowed_values = [item.value for item in GenderEnum]
-    if gender not in allowed_values:
-        raise ValueError(f"Gender must be one of: {', '.join(allowed_values)}")
+def validate_gender(gender: str | None) -> None:
+    allowed_values = {item.value for item in GenderEnum}
+    if gender is None:
+        raise ValueError(
+            f"Gender must be one of: {', '.join(sorted(allowed_values))}"
+        )
+    normalized = gender.strip().lower()
+    if normalized not in allowed_values:
+        raise ValueError(
+            f"Gender must be one of: {', '.join(sorted(allowed_values))}"
+        )
 
 
-def validate_birth_date(birth_date: Optional[date]) -> None:
+def validate_birth_date(birth_date: date | None) -> None:
     if birth_date is None:
         raise ValueError("Birth date is required")
 
     today = date.today()
     if birth_date > today:
         raise ValueError("Invalid birth date - date cannot be in the future.")
-    if birth_date.year < 1900:
-        raise ValueError("Invalid birth date - year must be greater than 1900.")
 
     try:
         eighteenth_birthday = birth_date.replace(year=birth_date.year + 18)
     except ValueError:
-        eighteenth_birthday = birth_date.replace(year=birth_date.year + 18, day=28)
+        eighteenth_birthday = birth_date.replace(
+            year=birth_date.year + 18, day=28
+        )
 
     if today < eighteenth_birthday:
         raise ValueError("You must be at least 18 years old to register.")
