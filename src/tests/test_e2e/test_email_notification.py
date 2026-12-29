@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import quopri
 
@@ -69,6 +70,74 @@ def _extract_email_html(email: dict) -> str:
     return _decode_part_body(body, headers)
 
 
+async def _wait_for_mailhog_email(
+    settings,
+    recipient: str,
+    expected_subject: str,
+    timeout: float = 5.0,
+    interval: float = 0.25,
+) -> dict:
+    mailhog_url = (
+        f"http://{settings.EMAIL_HOST}:{settings.MAILHOG_API_PORT}"
+        "/api/v2/messages"
+    )
+    deadline = asyncio.get_running_loop().time() + timeout
+    last_status: int | None = None
+    last_items: list[dict] = []
+
+    async with httpx.AsyncClient() as client:
+        while True:
+            response = await client.get(mailhog_url)
+            last_status = response.status_code
+            if response.status_code == 200:
+                items = response.json().get("items", [])
+                last_items = items
+
+                for message in items:
+                    headers = message.get("Content", {}).get("Headers", {})
+                    recipients = headers.get("To", [])
+                    subjects = headers.get("Subject", [])
+                    if recipient in recipients and expected_subject in subjects:
+                        return message
+
+            if asyncio.get_running_loop().time() >= deadline:
+                break
+
+            await asyncio.sleep(interval)
+
+    pytest.fail(
+        f"Email to '{recipient}' with subject '{expected_subject}' "
+        f"not found in MailHog within {timeout}s "
+        f"(last_status={last_status}, items_count={len(last_items)})."
+    )
+
+
+def _assert_email_template(email_data: dict, expected_email: str) -> None:
+    email_html = _extract_email_html(email_data)
+    soup = BeautifulSoup(email_html, "html.parser")
+
+    email_element = soup.find("strong", id="email")
+    assert email_element is not None, (
+        "Email element with id 'email' not found!"
+    )
+    try:
+        validate_email(email_element.text)
+    except EmailNotValidError as e:
+        pytest.fail(
+            f"The email link {email_element.text} is not valid: {e}"
+        )
+    assert email_element.text == expected_email, (
+        "Email content does not match!"
+    )
+
+    link_element = soup.find("a", id="link")
+    assert link_element is not None, (
+        "Link element with id 'link' not found!"
+    )
+    link_url = link_element["href"]
+    assert validate_url(link_url), f"The URL '{link_url}' is not valid!"
+
+
 @pytest.mark.e2e
 @pytest.mark.order(1)
 @pytest.mark.asyncio
@@ -93,56 +162,16 @@ async def test_registration(
     response_data = response.json()
     assert response_data["email"] == user_data["email"]
 
-    mailhog_url = (
-        f"http://{settings.EMAIL_HOST}:{settings.MAILHOG_API_PORT}"
-        "/api/v2/messages"
+    email = await _wait_for_mailhog_email(
+        settings=settings,
+        recipient=user_data["email"],
+        expected_subject="Account Activation",
     )
-    async with httpx.AsyncClient() as client:
-        mailhog_response = await client.get(mailhog_url)
 
     await e2e_db_session.commit()
     e2e_db_session.expire_all()
 
-    assert mailhog_response.status_code == 200, (
-        f"MailHog API returned {mailhog_response.status_code}"
-    )
-    messages = mailhog_response.json()["items"]
-    assert len(messages) > 0, "No emails were sent!"
-
-    email = messages[0]
-    assert (
-        email["Content"]["Headers"]["To"][0] == user_data["email"]
-    ), "Email recipient does not match."
-
-    email_html = _extract_email_html(email)
-    email_subject = email["Content"]["Headers"].get("Subject", [None])[0]
-    assert email_subject == "Account Activation", (
-        f"Expected subject 'Account Activation', but got '{email_subject}'"
-    )
-
-    soup = BeautifulSoup(email_html, "html.parser")
-    email_element = soup.find("strong", id="email")
-    assert email_element is not None, (
-        "Email element with id 'email' not found!"
-    )
-    try:
-        validate_email(email_element.text)
-    except EmailNotValidError as e:
-        pytest.fail(
-            f"The email link {email_element.text} is not valid: {e}"
-        )
-    assert email_element.text == user_data["email"], (
-        "Email content does not match!"
-    )
-
-    link_element = soup.find("a", id="link")
-    assert link_element is not None, (
-        "Activation link element with id 'link' not found!"
-    )
-    activation_url = link_element["href"]
-    assert validate_url(activation_url), (
-        f"The URL '{activation_url}' is not valid!"
-    )
+    _assert_email_template(email, user_data["email"])
 
 
 @pytest.mark.e2e
@@ -183,51 +212,12 @@ async def test_account_activation(e2e_client, settings, e2e_db_session):
     assert activated_user is not None, f"User {user_email} not found!"
     assert activated_user.is_active, f"User {user_email} is not active!"
 
-    mailhog_url = (
-        f"http://{settings.EMAIL_HOST}:{settings.MAILHOG_API_PORT}"
-        "/api/v2/messages"
+    email = await _wait_for_mailhog_email(
+        settings=settings,
+        recipient=user_email,
+        expected_subject="Account Activated Successfully",
     )
-    async with httpx.AsyncClient() as client:
-        mailhog_response = await client.get(mailhog_url)
-    assert mailhog_response.status_code == 200, (
-        "Failed to fetch emails from MailHog!"
-    )
-    messages = mailhog_response.json()["items"]
-    assert len(messages) > 0, "No emails were sent!"
-
-    email = messages[0]
-    assert (
-        email["Content"]["Headers"]["To"][0] == user_email
-    ), "Recipient email does not match!"
-    email_subject = email["Content"]["Headers"].get("Subject", [None])[0]
-    assert email_subject == "Account Activated Successfully", (
-        "Expected subject 'Account Activated Successfully', "
-        f"but got '{email_subject}'"
-    )
-
-    email_html = _extract_email_html(email)
-    soup = BeautifulSoup(email_html, "html.parser")
-
-    email_element = soup.find("strong", id="email")
-    assert email_element is not None, (
-        "Email element with id 'email' not found!"
-    )
-    try:
-        validate_email(email_element.text)
-    except EmailNotValidError as e:
-        pytest.fail(
-            f"The email link {email_element.text} is not valid: {e}"
-        )
-    assert email_element.text == user_email, (
-        "Email content does not match the user's email!"
-    )
-
-    link_element = soup.find("a", id="link")
-    assert link_element is not None, (
-        "Login link element with id 'link' not found!"
-    )
-    login_url = link_element["href"]
-    assert validate_url(login_url), f"The URL '{login_url}' is not valid!"
+    _assert_email_template(email, user_email)
 
 
 @pytest.mark.e2e
@@ -299,51 +289,12 @@ async def test_request_password_reset(e2e_client, e2e_db_session, settings):
         f"Password reset token for email {user_email} was not created!"
     )
 
-    mailhog_url = (
-        f"http://{settings.EMAIL_HOST}:{settings.MAILHOG_API_PORT}"
-        "/api/v2/messages"
+    email_data = await _wait_for_mailhog_email(
+        settings=settings,
+        recipient=user_email,
+        expected_subject="Password Reset Request",
     )
-    async with httpx.AsyncClient() as client:
-        mailhog_response = await client.get(mailhog_url)
-
-    assert mailhog_response.status_code == 200, (
-        "Failed to fetch emails from MailHog!"
-    )
-    messages = mailhog_response.json()["items"]
-    assert len(messages) > 0, "No emails were sent!"
-
-    email_data = messages[0]
-    assert (
-        email_data["Content"]["Headers"]["To"][0] == user_email
-    ), "Recipient email does not match!"
-    email_subject = email_data["Content"]["Headers"].get("Subject", [None])[0]
-    assert email_subject == "Password Reset Request", (
-        f"Expected subject 'Password Reset Request', but got '{email_subject}'"
-    )
-
-    email_html = _extract_email_html(email_data)
-    soup = BeautifulSoup(email_html, "html.parser")
-
-    email_element = soup.find("strong", id="email")
-    assert email_element is not None, (
-        "Email element with id 'email' not found!"
-    )
-    try:
-        validate_email(email_element.text)
-    except EmailNotValidError as e:
-        pytest.fail(
-            f"The email link {email_element.text} is not valid: {e}"
-        )
-    assert email_element.text == user_email, (
-        "Email content does not match the user's email!"
-    )
-
-    link_element = soup.find("a", id="link")
-    assert link_element is not None, (
-        "Reset link element with id 'link' not found!"
-    )
-    reset_link = link_element["href"]
-    assert validate_url(reset_link), f"The URL '{reset_link}' is not valid!"
+    _assert_email_template(email_data, user_email)
 
 
 @pytest.mark.e2e
@@ -406,52 +357,12 @@ async def test_reset_password(e2e_client, e2e_db_session, settings):
         "Password was not updated successfully!"
     )
 
-    mailhog_url = (
-        f"http://{settings.EMAIL_HOST}:{settings.MAILHOG_API_PORT}"
-        "/api/v2/messages"
+    email_data = await _wait_for_mailhog_email(
+        settings=settings,
+        recipient=user_email,
+        expected_subject="Your Password Has Been Successfully Reset",
     )
-    async with httpx.AsyncClient() as client:
-        mailhog_response = await client.get(mailhog_url)
-
-    assert mailhog_response.status_code == 200, (
-        "Failed to fetch emails from MailHog!"
-    )
-    messages = mailhog_response.json()["items"]
-    assert len(messages) > 0, "No emails were sent!"
-
-    email_data = messages[0]
-    assert (
-        email_data["Content"]["Headers"]["To"][0] == user_email
-    ), "Recipient email does not match!"
-    email_subject = email_data["Content"]["Headers"].get("Subject", [None])[0]
-    assert email_subject == "Your Password Has Been Successfully Reset", (
-        "Expected subject 'Your Password Has Been Successfully Reset', "
-        f"but got '{email_subject}'"
-    )
-
-    email_html = _extract_email_html(email_data)
-    soup = BeautifulSoup(email_html, "html.parser")
-
-    email_element = soup.find("strong", id="email")
-    assert email_element is not None, (
-        "Email element with id 'email' not found!"
-    )
-    try:
-        validate_email(email_element.text)
-    except EmailNotValidError as e:
-        pytest.fail(
-            f"The email link {email_element.text} is not valid: {e}"
-        )
-    assert email_element.text == user_email, (
-        "Email content does not match the user's email!"
-    )
-
-    link_element = soup.find("a", id="link")
-    assert link_element is not None, (
-        "Login link element with id 'link' not found!"
-    )
-    login_url = link_element["href"]
-    assert validate_url(login_url), f"The URL '{login_url}' is not valid!"
+    _assert_email_template(email_data, user_email)
 
 
 @pytest.mark.e2e

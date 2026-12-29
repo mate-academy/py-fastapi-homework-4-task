@@ -1,4 +1,5 @@
-from datetime import date
+﻿from datetime import date
+import logging
 from pathlib import Path
 from typing import Annotated
 
@@ -38,6 +39,7 @@ from validation import (
     validate_name,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["profiles"])
 
 _CONTENT_TYPE_TO_EXT = {
@@ -83,6 +85,25 @@ def _resolve_avatar_extension(avatar: UploadFile) -> str:
         if suffix == ".png":
             return ".png"
     return ".jpg"
+
+
+async def _cleanup_s3_object(
+    s3_client: S3StorageInterface,
+    object_key: str,
+) -> None:
+    delete_fn = getattr(s3_client, "delete_file", None)
+    if not callable(delete_fn):
+        return
+    try:
+        result = delete_fn(object_key)
+        if hasattr(result, "__await__"):
+            await result
+    except Exception as exc:
+        logger.warning(
+            "Failed to rollback S3 object %s after DB error: %s",
+            object_key,
+            exc,
+        )
 
 
 @router.post(
@@ -209,8 +230,14 @@ async def create_profile(
         avatar=object_key,
     )
     db.add(profile)
-    await db.commit()
-    await db.refresh(profile)
+    try:
+        await db.commit()
+        await db.refresh(profile)
+    except Exception:
+        await db.rollback()
+        if object_key is not None:
+            await _cleanup_s3_object(s3_client, object_key)
+        raise
 
     return ProfileResponseSchema(
         id=profile.id,
