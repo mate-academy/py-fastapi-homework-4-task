@@ -20,7 +20,12 @@ from config.dependencies import (
     get_s3_storage_client,
 )
 from database import get_db
-from database.models.accounts import UserGroupEnum, UserModel, UserProfileModel
+from database.models.accounts import (
+    GenderEnum,
+    UserGroupEnum,
+    UserModel,
+    UserProfileModel,
+)
 from exceptions.storage import BaseS3Error
 from schemas.profiles import ProfileResponseSchema
 from security.interfaces import JWTAuthManagerInterface
@@ -48,6 +53,15 @@ def _extract_bearer_token(authorization: str | None) -> str:
             detail="Invalid Authorization header format. Expected 'Bearer <token>'",
         )
     return token
+
+
+def _require_form_value(value: str | None, field_name: str) -> str:
+    if value is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{field_name} field is required.",
+        )
+    return value
 
 
 @router.post(
@@ -120,10 +134,19 @@ async def create_profile(
             detail="Info field cannot be empty or contain only spaces.",
         )
 
+    required_first_name = _require_form_value(first_name, "First name")
+    required_last_name = _require_form_value(last_name, "Last name")
+    required_gender = _require_form_value(gender, "Gender")
+    if date_of_birth is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Date of birth field is required.",
+        )
+
     try:
-        validate_name(first_name)
-        validate_name(last_name)
-        validate_gender(gender)
+        validate_name(required_first_name)
+        validate_name(required_last_name)
+        validate_gender(required_gender)
         validate_birth_date(date_of_birth)
         validate_image(avatar)
     except ValueError as exc:
@@ -149,9 +172,9 @@ async def create_profile(
                 detail="Failed to upload avatar. Please try again later.",
             ) from exc
 
-    first_name_value = (first_name or "").strip().lower()
-    last_name_value = (last_name or "").strip().lower()
-    gender_value = (gender or "").strip().lower()
+    first_name_value = required_first_name.strip().lower()
+    last_name_value = required_last_name.strip().lower()
+    gender_value = GenderEnum(required_gender.strip().lower())
 
     profile = UserProfileModel(
         user_id=target_user.id,
