@@ -1,7 +1,7 @@
-from urllib.parse import urlencode
-import logging
 from datetime import datetime, timezone
+import logging
 from typing import cast
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
@@ -9,7 +9,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
-from config import BaseAppSettings, get_accounts_email_notificator, get_jwt_auth_manager, get_settings
+from config import (
+    BaseAppSettings,
+    get_accounts_email_notificator,
+    get_jwt_auth_manager,
+    get_settings,
+)
 from database import (
     ActivationTokenModel,
     PasswordResetTokenModel,
@@ -39,11 +44,16 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-async def _send_email_safely(coro) -> None:
+async def _send_email_safely(
+    sender: EmailSenderInterface,
+    method_name: str,
+    *args,
+    **kwargs,
+) -> None:
     try:
-        await coro
+        await getattr(sender, method_name)(*args, **kwargs)
     except BaseEmailError as error:
-        logger.error("Email notification failed: %s", error)
+        logger.error("Email notification failed (%s): %s", method_name, error)
 
 
 def _build_url(request: Request, path: str) -> str:
@@ -120,6 +130,7 @@ async def register_user(
 
         await db.commit()
         await db.refresh(new_user)
+        await db.refresh(activation_token)
     except SQLAlchemyError as e:
         await db.rollback()
         raise HTTPException(
@@ -127,14 +138,16 @@ async def register_user(
             detail="An error occurred during user creation.",
         ) from e
 
-    # Підстав реальний шлях фронтенду/API, якщо тести очікують конкретний формат посилання
     activation_link = _build_url(
         request,
         f"/api/v1/accounts/activate/?{urlencode({'email': new_user.email, 'token': activation_token.token})}",
     )
     background_tasks.add_task(
         _send_email_safely,
-        email_sender.send_activation_email(new_user.email, activation_link),
+        email_sender,
+        "send_activation_email",
+        new_user.email,
+        activation_link,
     )
 
     return UserRegistrationResponseSchema.model_validate(new_user)
@@ -210,7 +223,10 @@ async def activate_account(
     login_link = _build_url(request, "/api/v1/accounts/login/")
     background_tasks.add_task(
         _send_email_safely,
-        email_sender.send_activation_complete_email(user.email, login_link),
+        email_sender,
+        "send_activation_complete_email",
+        user.email,
+        login_link,
     )
 
     return MessageResponseSchema(message="User account activated successfully.")
@@ -247,6 +263,7 @@ async def request_password_reset_token(
     reset_token = PasswordResetTokenModel(user_id=cast(int, user.id))
     db.add(reset_token)
     await db.commit()
+    await db.refresh(reset_token)
 
     reset_link = _build_url(
         request,
@@ -254,7 +271,10 @@ async def request_password_reset_token(
     )
     background_tasks.add_task(
         _send_email_safely,
-        email_sender.send_password_reset_email(user.email, reset_link),
+        email_sender,
+        "send_password_reset_email",
+        user.email,
+        reset_link,
     )
 
     return MessageResponseSchema(
@@ -323,7 +343,7 @@ async def reset_password(
 
     if not token_record or token_record.token != data.token:
         if token_record:
-            await db.run_sync(lambda s: s.delete(token_record))
+            await db.delete(token_record)
             await db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -332,7 +352,7 @@ async def reset_password(
 
     expires_at = cast(datetime, token_record.expires_at).replace(tzinfo=timezone.utc)
     if expires_at < datetime.now(timezone.utc):
-        await db.run_sync(lambda s: s.delete(token_record))
+        await db.delete(token_record)
         await db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -341,7 +361,7 @@ async def reset_password(
 
     try:
         user.password = data.password
-        await db.run_sync(lambda s: s.delete(token_record))
+        await db.delete(token_record)
         await db.commit()
     except SQLAlchemyError:
         await db.rollback()
@@ -353,7 +373,10 @@ async def reset_password(
     login_link = _build_url(request, "/api/v1/accounts/login/")
     background_tasks.add_task(
         _send_email_safely,
-        email_sender.send_password_reset_complete_email(user.email, login_link),
+        email_sender,
+        "send_password_reset_complete_email",
+        user.email,
+        login_link,
     )
 
     return MessageResponseSchema(message="Password reset successfully.")
