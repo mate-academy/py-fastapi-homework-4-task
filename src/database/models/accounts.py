@@ -1,24 +1,23 @@
 import enum
-from datetime import datetime, date, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy import (
-    ForeignKey,
-    String,
     Boolean,
+    Date,
     DateTime,
     Enum,
+    ForeignKey,
     Integer,
-    func,
+    String,
     Text,
-    Date,
-    UniqueConstraint
+    func,
 )
 from sqlalchemy.orm import (
     Mapped,
     mapped_column,
     relationship,
-    validates
+    validates,
 )
 
 from database import Base
@@ -42,11 +41,15 @@ class UserGroupModel(Base):
     __tablename__ = "user_groups"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    name: Mapped[UserGroupEnum] = mapped_column(Enum(UserGroupEnum), nullable=False, unique=True)
+    name: Mapped[UserGroupEnum] = mapped_column(
+        Enum(UserGroupEnum, values_callable=lambda enum_cls: [e.value for e in enum_cls]),
+        nullable=False,
+        unique=True,
+    )
 
     users: Mapped[List["UserModel"]] = relationship("UserModel", back_populates="group")
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<UserGroupModel(id={self.id}, name={self.name})>"
 
 
@@ -61,50 +64,56 @@ class UserModel(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )
 
-    group_id: Mapped[int] = mapped_column(ForeignKey("user_groups.id", ondelete="CASCADE"), nullable=False)
+    group_id: Mapped[int] = mapped_column(
+        ForeignKey("user_groups.id", ondelete="CASCADE"), nullable=False
+    )
     group: Mapped["UserGroupModel"] = relationship("UserGroupModel", back_populates="users")
 
     activation_token: Mapped[Optional["ActivationTokenModel"]] = relationship(
         "ActivationTokenModel",
         back_populates="user",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
     password_reset_token: Mapped[Optional["PasswordResetTokenModel"]] = relationship(
         "PasswordResetTokenModel",
         back_populates="user",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
     refresh_tokens: Mapped[List["RefreshTokenModel"]] = relationship(
         "RefreshTokenModel",
         back_populates="user",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
     )
 
     profile: Mapped[Optional["UserProfileModel"]] = relationship(
         "UserProfileModel",
         back_populates="user",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
-    def __repr__(self):
-        return f"<UserModel(id={self.id}, email={self.email}, is_active={self.is_active})>"
+    def __repr__(self) -> str:
+        return (
+            f"<UserModel(id={self.id}, email={self.email}, is_active={self.is_active})>"
+        )
 
     def has_group(self, group_name: UserGroupEnum) -> bool:
-        return self.group.name == group_name
+        return self.group is not None and self.group.name == group_name
 
     @classmethod
-    def create(cls, email: str, raw_password: str, group_id: int | Mapped[int]) -> "UserModel":
-        """
-        Factory method to create a new UserModel instance.
-
-        This method simplifies the creation of a new user by handling
-        password hashing and setting required attributes.
-        """
+    def create(
+        cls, email: str, raw_password: str, group_id: int | Mapped[int]
+    ) -> "UserModel":
         user = cls(email=email, group_id=group_id)
         user.password = raw_password
         return user
@@ -115,20 +124,14 @@ class UserModel(Base):
 
     @password.setter
     def password(self, raw_password: str) -> None:
-        """
-        Set the user's password after validating its strength and hashing it.
-        """
         validators.validate_password_strength(raw_password)
         self._hashed_password = hash_password(raw_password)
 
     def verify_password(self, raw_password: str) -> bool:
-        """
-        Verify the provided password against the stored hashed password.
-        """
         return verify_password(raw_password, self._hashed_password)
 
     @validates("email")
-    def validate_email(self, key, value):
+    def validate_email(self, key: str, value: str) -> str:
         return validators.validate_email(value.lower())
 
 
@@ -139,22 +142,23 @@ class UserProfileModel(Base):
     first_name: Mapped[Optional[str]] = mapped_column(String(100))
     last_name: Mapped[Optional[str]] = mapped_column(String(100))
     avatar: Mapped[Optional[str]] = mapped_column(String(255))
-    gender: Mapped[Optional[GenderEnum]] = mapped_column(Enum(GenderEnum))
+    gender: Mapped[Optional[GenderEnum]] = mapped_column(
+        Enum(GenderEnum, values_callable=lambda enum_cls: [e.value for e in enum_cls])
+    )
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date)
     info: Mapped[Optional[str]] = mapped_column(Text)
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True)
+        unique=True,
+    )
     user: Mapped[UserModel] = relationship("UserModel", back_populates="profile")
 
-    __table_args__ = (UniqueConstraint("user_id"),)
-
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
-            f"<UserProfileModel(id={self.id}, first_name={self.first_name}, last_name={self.last_name}, "
-            f"gender={self.gender}, date_of_birth={self.date_of_birth})>"
+            f"<UserProfileModel(id={self.id}, first_name={self.first_name}, "
+            f"last_name={self.last_name}, gender={self.gender}, date_of_birth={self.date_of_birth})>"
         )
 
 
@@ -166,61 +170,71 @@ class TokenBaseModel(Base):
         String(64),
         unique=True,
         nullable=False,
-        default=generate_secure_token
+        default=generate_secure_token,
     )
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc) + timedelta(days=1)
+        default=lambda: datetime.now(timezone.utc) + timedelta(days=1),
     )
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
 
 
 class ActivationTokenModel(TokenBaseModel):
     __tablename__ = "activation_tokens"
 
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
     user: Mapped[UserModel] = relationship("UserModel", back_populates="activation_token")
 
-    __table_args__ = (UniqueConstraint("user_id"),)
-
-    def __repr__(self):
-        return f"<ActivationTokenModel(id={self.id}, token={self.token}, expires_at={self.expires_at})>"
+    def __repr__(self) -> str:
+        return (
+            f"<ActivationTokenModel(id={self.id}, token={self.token}, "
+            f"expires_at={self.expires_at})>"
+        )
 
 
 class PasswordResetTokenModel(TokenBaseModel):
     __tablename__ = "password_reset_tokens"
 
-    user: Mapped[UserModel] = relationship("UserModel", back_populates="password_reset_token")
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    user: Mapped[UserModel] = relationship(
+        "UserModel", back_populates="password_reset_token"
+    )
 
-    __table_args__ = (UniqueConstraint("user_id"),)
-
-    def __repr__(self):
-        return f"<PasswordResetTokenModel(id={self.id}, token={self.token}, expires_at={self.expires_at})>"
+    def __repr__(self) -> str:
+        return (
+            f"<PasswordResetTokenModel(id={self.id}, token={self.token}, "
+            f"expires_at={self.expires_at})>"
+        )
 
 
 class RefreshTokenModel(TokenBaseModel):
     __tablename__ = "refresh_tokens"
 
-    user: Mapped[UserModel] = relationship("UserModel", back_populates="refresh_tokens")
     token: Mapped[str] = mapped_column(
         String(512),
         unique=True,
         nullable=False,
-        default=generate_secure_token
+        default=generate_secure_token,
     )
+    user: Mapped[UserModel] = relationship("UserModel", back_populates="refresh_tokens")
 
     @classmethod
-    def create(cls, user_id: int | Mapped[int], days_valid: int, token: str) -> "RefreshTokenModel":
-        """
-        Factory method to create a new RefreshTokenModel instance.
-
-        This method simplifies the creation of a new refresh token by calculating
-        the expiration date based on the provided number of valid days and setting
-        the required attributes.
-        """
+    def create(
+        cls, user_id: int | Mapped[int], days_valid: int, token: str
+    ) -> "RefreshTokenModel":
         expires_at = datetime.now(timezone.utc) + timedelta(days=days_valid)
         return cls(user_id=user_id, expires_at=expires_at, token=token)
 
-    def __repr__(self):
-        return f"<RefreshTokenModel(id={self.id}, token={self.token}, expires_at={self.expires_at})>"
+    def __repr__(self) -> str:
+        return (
+            f"<RefreshTokenModel(id={self.id}, token={self.token}, "
+            f"expires_at={self.expires_at})>"
+        )

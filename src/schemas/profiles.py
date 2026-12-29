@@ -93,7 +93,7 @@ class ProfileResponseSchema(BaseModel):
     gender: str
     date_of_birth: date
     info: str
-    avatar: HttpUrl
+    avatar: Optional[HttpUrl] = None
 
 
 class ProfileCreateForm:
@@ -101,12 +101,12 @@ class ProfileCreateForm:
 
     def __init__(
         self,
-        first_name: str = Form(...),
-        last_name: str = Form(...),
-        gender: str = Form(...),
-        date_of_birth: date = Form(...),
-        info: str = Form(...),
-        avatar: UploadFile = File(...),
+        first_name: Optional[str] = Form(default=None),
+        last_name: Optional[str] = Form(default=None),
+        gender: Optional[str] = Form(default=None),
+        date_of_birth: Optional[date] = Form(default=None),
+        info: Optional[str] = Form(default=None),
+        avatar: Optional[UploadFile] = File(default=None),
     ) -> None:
         self.first_name = first_name
         self.last_name = last_name
@@ -115,14 +115,20 @@ class ProfileCreateForm:
         self.info = info
         self.avatar = avatar
 
-    async def validate_and_build(self) -> tuple[ProfileCreateSchema, UploadFile]:
+    async def validate_and_build(self) -> tuple[ProfileCreateSchema, Optional[UploadFile]]:
+        if self.date_of_birth is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Birth date is required",
+            )
+
         try:
             schema = ProfileCreateSchema(
-                first_name=self.first_name,
-                last_name=self.last_name,
-                gender=self.gender,
+                first_name=self.first_name or "",
+                last_name=self.last_name or "",
+                gender=self.gender or "",
                 date_of_birth=self.date_of_birth,
-                info=self.info,
+                info=self.info or "",
             )
         except ValueError as exc:
             raise HTTPException(
@@ -134,7 +140,7 @@ class ProfileCreateForm:
             validate_image(self.avatar)
         except ValueError as exc:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=str(exc),
             ) from exc
 
