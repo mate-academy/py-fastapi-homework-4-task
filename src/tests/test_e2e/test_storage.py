@@ -74,6 +74,7 @@ async def test_create_user_profile(
     )
 
     e2e_db_session.expire_all()
+    await e2e_db_session.refresh(user)
     stmt_profile = select(UserProfileModel).where(
         UserProfileModel.user_id == user.id
     )

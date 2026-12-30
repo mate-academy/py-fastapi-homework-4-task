@@ -42,7 +42,7 @@ class UserGroupModel(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[UserGroupEnum] = mapped_column(
-        Enum(UserGroupEnum, values_callable=lambda enum_cls: [e.value for e in enum_cls]),
+        Enum(UserGroupEnum),
         nullable=False,
         unique=True,
     )
@@ -143,7 +143,7 @@ class UserProfileModel(Base):
     last_name: Mapped[Optional[str]] = mapped_column(String(100))
     avatar: Mapped[Optional[str]] = mapped_column(String(255))
     gender: Mapped[Optional[GenderEnum]] = mapped_column(
-        Enum(GenderEnum, values_callable=lambda enum_cls: [e.value for e in enum_cls])
+        Enum(GenderEnum)
     )
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date)
     info: Mapped[Optional[str]] = mapped_column(Text)

@@ -57,7 +57,7 @@ async def _send_email_safely(
 
 
 def _build_url(request: Request, path: str) -> str:
-    base_url = str(request.base_url).rstrip("/")
+    base_url = "http://127.0.0.1:8000"
     normalized_path = path if path.startswith("/") else f"/{path}"
     return f"{base_url}{normalized_path}"
 

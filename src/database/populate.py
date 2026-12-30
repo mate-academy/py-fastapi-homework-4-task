@@ -93,7 +93,7 @@ class CSVDatabaseSeeder:
         existing_groups = result.scalar()
 
         if existing_groups == 0:
-            groups = [{"name": group.value} for group in UserGroupEnum]
+            groups = [{"name": group} for group in UserGroupEnum]
             await self._db_session.execute(insert(UserGroupModel).values(groups))
             await self._db_session.flush()
 
