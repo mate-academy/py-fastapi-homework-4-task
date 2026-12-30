@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import logging
+import os
 from typing import cast
 from urllib.parse import urlencode
 
@@ -57,7 +58,7 @@ async def _send_email_safely(
 
 
 def _build_url(request: Request, path: str) -> str:
-    base_url = "http://127.0.0.1:8000"
+    base_url = os.getenv("FRONTEND_URL", "http://127.0.0.1:3000").rstrip("/")
     normalized_path = path if path.startswith("/") else f"/{path}"
     return f"{base_url}{normalized_path}"
 
@@ -140,7 +141,7 @@ async def register_user(
 
     activation_link = _build_url(
         request,
-        f"/api/v1/accounts/activate/?{urlencode({'email': new_user.email, 'token': activation_token.token})}",
+        f"/activate/?{urlencode({'email': new_user.email, 'token': activation_token.token})}",
     )
     background_tasks.add_task(
         _send_email_safely,
@@ -220,7 +221,7 @@ async def activate_account(
     await db.delete(token_record)
     await db.commit()
 
-    login_link = _build_url(request, "/api/v1/accounts/login/")
+    login_link = _build_url(request, "/login/")
     background_tasks.add_task(
         _send_email_safely,
         email_sender,
@@ -267,7 +268,7 @@ async def request_password_reset_token(
 
     reset_link = _build_url(
         request,
-        f"/api/v1/accounts/reset-password/complete/?{urlencode({'email': user.email, 'token': reset_token.token})}",
+        f"/reset-password/?{urlencode({'email': user.email, 'token': reset_token.token})}",
     )
     background_tasks.add_task(
         _send_email_safely,
@@ -370,7 +371,7 @@ async def reset_password(
             detail="An error occurred while resetting the password.",
         )
 
-    login_link = _build_url(request, "/api/v1/accounts/login/")
+    login_link = _build_url(request, "/login/")
     background_tasks.add_task(
         _send_email_safely,
         email_sender,
