@@ -1,9 +1,8 @@
-import logging
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+﻿import logging
+from email.message import EmailMessage
 
 import aiosmtplib
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from exceptions import BaseEmailError
 from notifications.interfaces import EmailSenderInterface
@@ -34,7 +33,10 @@ class EmailSender(EmailSenderInterface):
         self._password_email_template_name = password_email_template_name
         self._password_complete_email_template_name = password_complete_email_template_name
 
-        self._env = Environment(loader=FileSystemLoader(template_dir))
+        self._env = Environment(
+            loader=FileSystemLoader(template_dir),
+            autoescape=select_autoescape(["html", "xml"]),
+        )
 
     async def _send_email(self, recipient: str, subject: str, html_content: str) -> None:
         """
@@ -48,23 +50,24 @@ class EmailSender(EmailSenderInterface):
         Raises:
             BaseEmailError: If sending the email fails.
         """
-        message = MIMEMultipart()
+        message = EmailMessage()
         message["From"] = self._email
         message["To"] = recipient
         message["Subject"] = subject
-        message.attach(MIMEText(html_content, "html"))
+        message.set_content(html_content, subtype="html", charset="utf-8", cte="8bit")
 
         try:
-            smtp = aiosmtplib.SMTP(hostname=self._hostname, port=self._port, start_tls=self._use_tls)
-            await smtp.connect()
-            if self._use_tls:
-                await smtp.starttls()
-            await smtp.login(self._email, self._password)
-            await smtp.sendmail(self._email, [recipient], message.as_string())
-            await smtp.quit()
-        except aiosmtplib.SMTPException as error:
-            logging.error(f"Failed to send email to {recipient}: {error}")
-            raise BaseEmailError(f"Failed to send email to {recipient}: {error}")
+            async with aiosmtplib.SMTP(
+                hostname=self._hostname,
+                port=self._port,
+                start_tls=self._use_tls,
+            ) as smtp:
+                if self._email and self._password:
+                    await smtp.login(self._email, self._password)
+                await smtp.send_message(message)
+        except (aiosmtplib.SMTPException, OSError, TimeoutError) as error:
+            logging.error("Failed to send email to %s: %s", recipient, error)
+            raise BaseEmailError(f"Failed to send email to {recipient}: {error}") from error
 
     async def send_activation_email(self, email: str, activation_link: str) -> None:
         """
