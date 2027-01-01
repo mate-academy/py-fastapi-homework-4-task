@@ -1,6 +1,5 @@
-import logging
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+﻿import logging
+from email.message import EmailMessage
 
 import aiosmtplib
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -51,11 +50,11 @@ class EmailSender(EmailSenderInterface):
         Raises:
             BaseEmailError: If sending the email fails.
         """
-        message = MIMEMultipart()
+        message = EmailMessage()
         message["From"] = self._email
         message["To"] = recipient
         message["Subject"] = subject
-        message.attach(MIMEText(html_content, "html", "utf-8"))
+        message.set_content(html_content, subtype="html", charset="utf-8", cte="8bit")
 
         try:
             async with aiosmtplib.SMTP(
