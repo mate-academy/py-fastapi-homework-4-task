@@ -71,6 +71,9 @@ def validate_birth_date(birth_date: date | None) -> None:
     if birth_date > today:
         raise ValueError("Invalid birth date - date cannot be in the future.")
 
+    if birth_date.year <= 1900:
+        raise ValueError("Invalid birth date - year must be greater than 1900.")
+
     try:
         eighteenth_birthday = birth_date.replace(year=birth_date.year + 18)
     except ValueError:

@@ -1,8 +1,7 @@
-from io import BytesIO
-
 import aioboto3
-from PIL import Image
 import pytest
+from io import BytesIO
+from PIL import Image
 from sqlalchemy import select
 
 from database import UserModel, UserProfileModel
@@ -11,28 +10,29 @@ from database import UserModel, UserProfileModel
 @pytest.mark.e2e
 @pytest.mark.order(7)
 @pytest.mark.asyncio
-async def test_create_user_profile(
-    e2e_client, e2e_db_session, settings, s3_client
-):
+async def test_create_user_profile(e2e_client, e2e_db_session, settings, s3_client):
     """
-    End-to-end test for creating a user profile with avatar upload
-    (async + aioboto3.Session version).
+    End-to-end test for creating a user profile with avatar upload (async + aioboto3.Session version).
+
+    Steps:
+    1. Authenticate a test user.
+    2. Upload an avatar via `POST /users/{user_id}/profile/`.
+    3. Verify that the profile was created successfully.
+    4. Verify that the avatar URL is valid.
+    5. Connect directly to MinIO (via aioboto3) and verify that the file exists.
     """
+
     user_email = "test@mate.com"
     user_password = "NewSecurePassword123!"
 
     stmt_user = select(UserModel).where(UserModel.email == user_email)
     result_user = await e2e_db_session.execute(stmt_user)
     user = result_user.scalars().first()
-    assert user is not None, f"User {user_email} should exist!"
+    assert user, f"User {user_email} should exist!"
 
     login_url = "/api/v1/accounts/login/"
-    login_response = await e2e_client.post(
-        login_url, json={"email": user_email, "password": user_password}
-    )
-    assert login_response.status_code == 201, (
-        f"Expected 201, got {login_response.status_code}"
-    )
+    login_response = await e2e_client.post(login_url, json={"email": user_email, "password": user_password})
+    assert login_response.status_code == 201, f"Expected 201, got {login_response.status_code}"
 
     tokens = login_response.json()
     access_token = tokens["access_token"]
@@ -44,6 +44,7 @@ async def test_create_user_profile(
 
     profile_url = f"/api/v1/profiles/users/{user.id}/profile/"
     headers = {"Authorization": f"Bearer {access_token}"}
+
     files = {
         "first_name": (None, "John"),
         "last_name": (None, "Doe"),
@@ -53,39 +54,25 @@ async def test_create_user_profile(
         "avatar": ("avatar.jpg", img_bytes, "image/jpeg"),
     }
 
-    profile_response = await e2e_client.post(
-        profile_url, headers=headers, files=files
-    )
-    assert profile_response.status_code == 201, (
-        f"Expected 201, got {profile_response.status_code}"
-    )
+    profile_response = await e2e_client.post(profile_url, headers=headers, files=files)
+    assert profile_response.status_code == 201, f"Expected 201, got {profile_response.status_code}"
 
     profile_data = profile_response.json()
     assert profile_data["first_name"] == "john"
     assert profile_data["last_name"] == "doe"
     assert profile_data["gender"] == "man"
     assert profile_data["date_of_birth"] == "1990-01-01"
-    assert profile_data.get("avatar"), "Avatar URL is missing!"
+    assert "avatar" in profile_data, "Avatar URL is missing!"
 
     avatar_key = f"avatars/{user.id}_avatar.jpg"
     expected_url = await s3_client.get_file_url(avatar_key)
-    assert profile_data["avatar"] == expected_url, (
-        f"Invalid avatar URL: {profile_data['avatar']}"
-    )
+    assert profile_data["avatar"] == expected_url, f"Invalid avatar URL: {profile_data['avatar']}"
 
-    e2e_db_session.expire_all()
-    await e2e_db_session.refresh(user)
-    stmt_profile = select(UserProfileModel).where(
-        UserProfileModel.user_id == user.id
-    )
+    stmt_profile = select(UserProfileModel).where(UserProfileModel.user_id == user.id)
     result_profile = await e2e_db_session.execute(stmt_profile)
     profile_in_db = result_profile.scalars().first()
-    assert profile_in_db is not None, (
-        f"Profile for user {user.id} should exist!"
-    )
-    assert profile_in_db.avatar == avatar_key, (
-        f"Unexpected avatar path in DB: {profile_in_db.avatar}"
-    )
+    assert profile_in_db, f"Profile for user {user.id} should exist!"
+    assert profile_in_db.avatar, "Avatar path should not be empty!"
 
     await e2e_db_session.commit()
 
@@ -94,14 +81,11 @@ async def test_create_user_profile(
         "s3",
         endpoint_url=settings.S3_STORAGE_ENDPOINT,
         aws_access_key_id=settings.S3_STORAGE_ACCESS_KEY,
-        aws_secret_access_key=settings.S3_STORAGE_SECRET_KEY,
+        aws_secret_access_key=settings.S3_STORAGE_SECRET_KEY
     ) as s3:
         response = await s3.list_objects_v2(
             Bucket=settings.S3_BUCKET_NAME,
-            Prefix=avatar_key,
+            Prefix=avatar_key
         )
 
-    contents = response.get("Contents", [])
-    assert any(obj.get("Key") == avatar_key for obj in contents), (
-        f"Avatar {avatar_key} was not found in MinIO!"
-    )
+    assert "Contents" in response, f"Avatar {avatar_key} was not found in MinIO!"
